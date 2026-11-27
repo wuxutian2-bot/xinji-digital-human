@@ -106,6 +106,10 @@ character_config:
             version: 'daily_v2'
             # daily_v3 enables smoothing, intervals and rising signals.
             # daily_v3:
+            #   method: weighted  # kalman 启用多源融合和个人基线告警
+            #   kalman:
+            #     system_variance: 0.04
+            #     report_variance: 0.01
             #   half_life_days: 3.0
             #   bootstrap_samples: 1000
             #   cusum_k: 0.03

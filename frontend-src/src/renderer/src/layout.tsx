@@ -7,14 +7,12 @@ const getAppHeight = () => {
   return isElectron ? 'calc(100vh - 30px)' : '100vh';
 };
 
-
-
 export const layoutStyles = {
   appContainer: {
     width: '100vw',
     height: getAppHeight(),
-    bg: 'gray.900',
-    color: 'white',
+    bg: '#06152D',
+    color: '#EAF4FF',
     overflow: 'hidden',
     position: 'relative',
     display: 'flex',
@@ -23,15 +21,18 @@ export const layoutStyles = {
   },
   sidebar: {
     position: { base: 'absolute' as const, md: 'relative' as const },
-    top: 0, left: 0, zIndex: 20,
-    width: { base: 'min(440px, calc(100vw - 24px))', md: '440px' },
-    height: { base: 'calc(100% - 164px)', md: '100%' },
-    bg: 'gray.800',
+    top: 0,
+    left: 0,
+    zIndex: 20,
+    width: { base: 'min(450px, calc(100vw - 24px))', md: '450px' },
+    height: { base: 'calc(100% - 160px)', md: '100%' },
+    bg: '#081C3A',
     borderRight: '1px solid',
-    borderColor: 'whiteAlpha.200',
+    borderColor: 'rgba(60, 230, 238, 0.35)',
+    boxShadow: '8px 0 36px rgba(3, 12, 28, 0.55)',
     overflow: 'hidden',
     flexShrink: 0,
-    transition: 'all 0.2s',
+    transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
   },
   mainContent: {
     flex: 1,
@@ -53,11 +54,11 @@ export const layoutStyles = {
   },
   footer: {
     width: '100%',
-    height: { base: '164px', md: '166px' },
+    height: { base: '160px', md: '160px' },
     transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
     willChange: 'transform',
     position: 'relative',
-    zIndex: 1,
+    zIndex: 10,
   },
   toggleButton: {
     position: 'absolute',
@@ -65,14 +66,14 @@ export const layoutStyles = {
     top: '50%',
     transform: 'translateY(-50%)',
     height: '60px',
-    bg: 'whiteAlpha.100',
-    _hover: { bg: 'whiteAlpha.200' },
+    bg: 'whiteAlpha.200',
+    _hover: { bg: 'whiteAlpha.300' },
     borderLeftRadius: 0,
     borderRightRadius: 'md',
     zIndex: 10,
   },
   canvasHeight: (isFooterCollapsed: boolean) => ({
-    height: isFooterCollapsed ? 'calc(100% - 24px)' : 'calc(100% - 166px)',
+    height: isFooterCollapsed ? 'calc(100% - 24px)' : 'calc(100% - 160px)',
   }),
   sidebarToggleButton: {
     position: 'absolute',
@@ -80,13 +81,13 @@ export const layoutStyles = {
     top: '50%',
     transform: 'translateY(-50%)',
     height: '60px',
-    bg: 'gray.800',
+    bg: '#0B2347',
     borderLeftRadius: 0,
     borderRightRadius: 'md',
     zIndex: 10,
   },
   collapsedFooter: {
-    height: { base: '20px', md: '24px' },
+    height: { base: '22px', md: '24px' },
     transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
   },
   windowsTitleBar: {
@@ -98,7 +99,7 @@ export const layoutStyles = {
     alignItems: 'center',
     justifyContent: 'space-between',
     height: '30px',
-    backgroundColor: 'gray.800',
+    backgroundColor: '#06152D',
     paddingX: '10px',
     zIndex: 1000,
     css: { '-webkit-app-region': 'drag' },
@@ -112,7 +113,7 @@ export const layoutStyles = {
     alignItems: 'center',
     justifyContent: 'center',
     height: '30px',
-    backgroundColor: 'gray.800',
+    backgroundColor: '#06152D',
     zIndex: 1000,
     css: {
       '-webkit-app-region': 'drag',
@@ -121,7 +122,7 @@ export const layoutStyles = {
   },
   titleBarTitle: {
     fontSize: 'sm',
-    color: 'whiteAlpha.800',
+    color: 'whiteAlpha.900',
     textAlign: 'center',
   },
   titleBarButtons: {

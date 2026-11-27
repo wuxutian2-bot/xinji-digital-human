@@ -68,6 +68,37 @@ class AudioInputTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "No speech recognized"):
             await process_user_input(np.full(100, 0.1), asr, AsyncMock())
 
+    async def test_rich_turn_decodes_once_and_ignores_edge_silence(self):
+        import threading
+        from unittest.mock import Mock
+        from open_llm_vtuber.asr.sherpa_onnx_asr import VoiceRecognition
+        from open_llm_vtuber.conversations.conversation_utils import (
+            transcribe_user_turn,
+        )
+
+        asr = VoiceRecognition.__new__(VoiceRecognition)
+        asr.model_type = "sense_voice"
+        asr._decode_lock = threading.Lock()
+        asr.recognizer = Mock()
+        asr.recognizer.create_stream.return_value.result = SimpleNamespace(
+            text="我没事，不用管我。",
+            emotion="<|SAD|>",
+            event="<|Speech|>",
+            lang="<|zh|>",
+        )
+        silence, speech = np.zeros(16000), np.ones(8000) * 0.05
+        audio = np.concatenate([silence, speech, silence[:11200], speech, silence])
+        send = AsyncMock()
+        text, evidence = await transcribe_user_turn(audio, asr, send)
+        self.assertEqual(text, json.loads(send.call_args.args[0])["text"])
+        self.assertEqual((evidence.emotion, evidence.event), ("sad", "speech"))
+        self.assertEqual(evidence.longest_pause_s, 0.7)
+        self.assertAlmostEqual(evidence.chinese_chars_per_s, 7)
+        asr.recognizer.decode_streams.assert_called_once()
+        asr.model_type = "paraformer"
+        self.assertEqual(await transcribe_user_turn(audio, asr, send), (text, None))
+        self.assertEqual(await transcribe_user_turn(text, asr, send), (text, None))
+
     async def test_raw_vad_pcm_is_normalized(self):
         handler = WebSocketHandler(None)
         handler.client_contexts["test"] = SimpleNamespace(

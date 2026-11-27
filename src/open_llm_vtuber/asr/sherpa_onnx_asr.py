@@ -1,8 +1,10 @@
+import asyncio
 import os
 import threading
 import numpy as np
 import sherpa_onnx
 from loguru import logger
+from .acoustic import measure_segment
 from .asr_interface import ASRInterface
 from .utils import download_and_extract, check_and_extract_local_file
 import onnxruntime
@@ -217,10 +219,25 @@ class VoiceRecognition(ASRInterface):
 
         return recognizer
 
-    def transcribe_np(self, audio: np.ndarray) -> str:
+    def _decode(self, audio: np.ndarray):
         stream = self.recognizer.create_stream()
         stream.accept_waveform(self.SAMPLE_RATE, audio)
         # The recognizer is shared across connections; decoding runs in worker threads.
         with self._decode_lock:
             self.recognizer.decode_streams([stream])
-        return stream.result.text
+        return stream.result
+
+    def transcribe_np(self, audio: np.ndarray) -> str:
+        return self._decode(audio).text
+
+    async def transcribe_with_evidence(self, audio: np.ndarray):
+        def recognize():
+            result = self._decode(audio)
+            evidence = (
+                measure_segment(result, audio, self.SAMPLE_RATE)
+                if self.model_type == "sense_voice"
+                else None
+            )
+            return result.text, evidence
+
+        return await asyncio.to_thread(recognize)

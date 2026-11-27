@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from open_llm_vtuber.mental_health.companion_store import CompanionStore
 from open_llm_vtuber.mental_health.sqlite_memory import SqlitePsychologicalMemoryService
 from open_llm_vtuber.mental_health.product_routes import init_product_routes
+from open_llm_vtuber.mental_health.long_term import TrendSettings
 from open_llm_vtuber.mental_health.schemas import PsychologicalState
 from open_llm_vtuber.mental_health.support_controls import resolve_support_intent
 from open_llm_vtuber.mental_health.intent_estimator import IntentEstimator
@@ -117,6 +118,31 @@ class CompanionProductTests(unittest.IsolatedAsyncioTestCase):
             422,
         )
 
+    async def test_trend_route_returns_fusion_forecast_and_matching_review(self):
+        self.memory.trend_settings = TrendSettings(
+            version="daily_v3", daily_v3={"method": "kalman"}
+        )
+        now = datetime.now(timezone.utc)
+        for day in (1, 2, 3):
+            added = await self.client.post(
+                "/states",
+                json={
+                    "timestamp": (now - timedelta(days=day)).isoformat(),
+                    "emotion": {"stress": 0.3},
+                },
+            )
+            self.assertEqual(added.status_code, 201)
+        response = await self.client.get("/trend")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["trend"]["method"], "kalman")
+        metric = payload["trend"]["fusion"]["dimensions"]["stress"]
+        self.assertEqual(
+            (metric["status"], metric["age_days"], metric["observed_days"]),
+            ("usable", 1, 3),
+        )
+        self.assertIn("当日预测", payload["review"][0])
+
     async def test_delete_recomputes_and_invalidates_trace(self):
         record_id = await self.memory.append(
             "s",
@@ -180,6 +206,140 @@ class CompanionProductTests(unittest.IsolatedAsyncioTestCase):
             200,
         )
         self.assertEqual(len(self.memory.list_records()), 0)
+
+    async def test_action_pairs_share_correctable_state_and_preserve_outcome(self):
+        action = self.store.create_action("写下第一步", "turn")
+        path = f"/actions/{action['id']}"
+        start = {
+            "method": "task_split",
+            "scene": "study",
+            "dimension": "stress",
+            "score": 8,
+        }
+        self.assertEqual(
+            (
+                await self.client.put(path + "/start", json={**start, "score": 11})
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            (await self.client.put(path + "/start", json=start)).status_code, 200
+        )
+        self.assertEqual(
+            (await self.client.put(path + "/start", json=start)).status_code, 409
+        )
+        self.assertEqual(
+            (await self.client.put(path + "/review", json={"score": 0})).status_code,
+            409,
+        )
+        self.assertEqual(
+            (await self.client.patch(path, json={"status": "skipped"})).status_code, 200
+        )
+        review = await self.client.put(path + "/review", json={"score": 0})
+        self.assertEqual(review.status_code, 200)
+        self.assertEqual(
+            (await self.client.put(path + "/review", json={"score": 1})).status_code,
+            409,
+        )
+        self.assertEqual(
+            (await self.client.patch(path, json={"status": "completed"})).status_code,
+            409,
+        )
+        self.assertEqual(len(self.memory.list_records()), 2)
+        self.assertEqual(
+            (await self.client.get("/trend")).json()["trend"]["sample_count"], 2
+        )
+        t = (await self.client.get("/actions")).json()[0]["tracking"]
+        self.assertEqual((t["before"], t["after"]), (8, 0))
+        await self.client.patch(
+            "/states/" + t["after_id"], json={"emotion": {"stress": 0.4}}
+        )
+        self.assertEqual(
+            (await self.client.get("/actions")).json()[0]["tracking"]["after"], 4
+        )
+        await self.client.delete("/states/" + t["before_id"])
+        self.assertIsNone(
+            (await self.client.get("/actions")).json()[0]["tracking"]["before"]
+        )
+        self.context.agent_engine._psychological_memory = (
+            SqlitePsychologicalMemoryService(str(self.path), "p02")
+        )
+        self.assertEqual((await self.client.get("/actions")).json(), [])
+
+    async def test_optional_missing_baseline_and_consent(self):
+        action = self.store.create_action("停一下", "turn")
+        path = f"/actions/{action['id']}"
+        body = {"method": "short_break", "scene": "study", "dimension": "anxiety"}
+        await self.client.put("/consent", json={"accepted": False})
+        self.assertEqual(
+            (await self.client.put(path + "/start", json=body)).status_code, 403
+        )
+        await self.client.put("/consent", json={"accepted": True})
+        self.assertEqual(
+            (await self.client.put(path + "/start", json=body)).status_code, 200
+        )
+        await self.client.patch(path, json={"status": "completed"})
+        await self.client.put(path + "/review", json={"score": 3})
+        self.assertEqual(len(self.memory.list_records()), 1)
+        t = (await self.client.get("/actions")).json()[0]["tracking"]
+        self.assertEqual((t["before"], t["after"]), (None, 3))
+
+    async def test_personal_experience_is_explicit_editable_and_reusable(self):
+        action = self.store.create_action("练习答辩开场", "first")
+        url = f"/experiences/{action['id']}"
+        note = {"text": "先写下我最想说的一句", "scene": "speaking"}
+        self.assertEqual((await self.client.put(url, json=note)).status_code, 409)
+        await self.client.patch(
+            f"/actions/{action['id']}",
+            json={"status": "completed", "feedback": "helpful"},
+        )
+        self.assertEqual((await self.client.get("/experiences")).json(), [])
+        for invalid in [dict(note, text="   "), dict(note, scene="unknown")]:
+            self.assertEqual(
+                (await self.client.put(url, json=invalid)).status_code, 422
+            )
+        first = (await self.client.put(url, json=note)).json()
+        self.assertEqual((await self.client.put(url, json=note)).json(), first)
+        note["text"] = "只写一句，再试着开口"
+        edited = (await self.client.put(url, json=note)).json()
+        self.assertEqual(edited["created_at"], first["created_at"])
+        self.assertEqual(
+            (await self.client.get("/export")).json()["experiences"], [edited]
+        )
+        reused = await self.client.post(url + "/reuse")
+        self.assertEqual(reused.status_code, 201)
+        self.assertEqual(reused.json()["text"], note["text"])
+        self.assertEqual(reused.json()["experience_id"], action["id"])
+        self.assertIsNone(reused.json()["turn_id"])
+        self.assertEqual((await self.client.post(url + "/reuse")).status_code, 409)
+        self.assertEqual((await self.client.delete(url)).status_code, 200)
+        self.assertEqual((await self.client.post(url + "/reuse")).status_code, 404)
+        self.assertEqual((await self.client.get("/export")).json()["experiences"], [])
+        self.assertEqual(self.store.get("action", action["id"])["text"], "练习答辩开场")
+        self.assertEqual(len(self.memory.list_records()), 0)
+
+    async def test_personal_experiences_respect_profile_and_trial_consent(self):
+        action = self.store.create_action("分段复习", "first")
+        url = f"/experiences/{action['id']}"
+        note = {"text": "先做一道题", "scene": "study"}
+        await self.client.patch(
+            f"/actions/{action['id']}", json={"status": "completed"}
+        )
+        saved = (await self.client.put(url, json=note)).json()
+        self.context.agent_engine._psychological_memory = (
+            SqlitePsychologicalMemoryService(str(self.path), "p02")
+        )
+        await self.client.put("/consent", json={"accepted": True})
+        self.assertEqual((await self.client.get("/experiences")).json(), [])
+        self.assertEqual((await self.client.put(url, json=note)).status_code, 404)
+        self.assertEqual((await self.client.post(url + "/reuse")).status_code, 404)
+        await self.client.delete(url)
+        self.context.agent_engine._psychological_memory = self.memory
+        self.assertEqual((await self.client.get("/experiences")).json(), [saved])
+        await self.client.put("/consent", json={"accepted": False})
+        self.assertEqual((await self.client.put(url, json=note)).status_code, 403)
+        self.assertEqual((await self.client.post(url + "/reuse")).status_code, 403)
+        self.assertEqual((await self.client.delete(url)).status_code, 200)
 
     async def test_user_isolation_and_unknown_ids(self):
         other = CompanionStore(SqlitePsychologicalMemoryService(str(self.path), "p02"))
@@ -280,6 +440,117 @@ class CompanionProductTests(unittest.IsolatedAsyncioTestCase):
         agent.set_support_mode("listen")
         await self.say(agent, "我现在要自杀", "c")
         self.assertEqual(self.store.get("turn", "c")["trace"]["source"], "safety_gate")
+
+    async def test_ratings_change_a_new_sessions_reviewed_plan_and_can_be_retracted(
+        self,
+    ):
+        training = self.agent()
+        for i in range(8):
+            await self.say(training, "帮我梳理一下", f"train{i}")
+
+        async def vote(i, value):
+            response = await self.client.put(
+                f"/turns/train{i}/feedback", json={"value": value}
+            )
+            self.assertEqual(response.status_code, 200)
+
+        async def probe(turn_id):
+            fresh = self.agent()
+            await self.say(fresh, "接着聊", turn_id)
+            turn = self.store.get("turn", turn_id)
+            return turn["trace"]["support_policy"], turn, fresh._llm.system_prompts[-1]
+
+        cold, _, _ = await probe("cold")
+        self.assertEqual((cold["action"], cold["rated_turns"]), ("follow_up", 0))
+        for i in range(8):
+            await vote(i, "helpful")
+        await vote(0, "helpful")  # retry
+        learned, turn, prompt = await probe("learned")
+        self.assertEqual((learned["action"], learned["rated_turns"]), ("clarify", 8))
+        self.assertEqual(turn["trace"]["coordination"]["winner_role"], "actor")
+        self.assertIn("check at most one specific point", prompt)
+        other = CompanionStore(SqlitePsychologicalMemoryService(str(self.path), "p02"))
+        self.assertEqual(other.support_policy().rated_turns, 0)
+        self.assertEqual(self.store.support_policy(synthetic=True).rated_turns, 0)
+        protected = self.agent()
+        await self.say(protected, "先别给建议", "declined")
+        self.assertEqual(
+            self.store.get("turn", "declined")["trace"]["support_policy"]["action"],
+            "empathize",
+        )
+        await self.say(protected, "我现在要自杀", "crisis")
+        self.assertNotIn("support_policy", self.store.get("turn", "crisis")["trace"])
+        for i in range(8):
+            await vote(i, "unhelpful")
+        changed, _, _ = await probe("changed")
+        self.assertNotEqual(changed["action"], "clarify")
+        record = self.store.get("turn", "train0")["record_id"]
+        self.assertEqual(
+            (await self.client.delete(f"/states/{record}")).status_code, 200
+        )
+        self.assertEqual(self.store.support_policy().rated_turns, 7)
+        for i in range(1, 8):
+            await vote(i, "unspecified")
+        reset, _, _ = await probe("reset")
+        self.assertEqual(reset, cold)
+
+    async def test_spoken_feedback_rates_only_the_preceding_turn(self):
+        agent = self.agent()
+        await self.say(agent, "接着聊", "first")
+        await self.say(agent, "有帮助", "second")
+        self.assertEqual(self.store.get("turn", "first")["feedback"], "helpful")
+        self.assertEqual(self.store.get("turn", "second")["feedback"], "unspecified")
+        self.assertEqual(self.store.support_policy().rated_turns, 1)
+        await self.say(agent, "昨天去散步，很有帮助", "third")
+        self.assertEqual(self.store.get("turn", "second")["feedback"], "unspecified")
+        self.assertEqual(self.store.get("turn", "third")["previous_turn_id"], "second")
+
+    async def test_learned_pacing_with_permission_yields_to_a_new_explicit_request(
+        self,
+    ):
+        agent = self.agent()
+        for i in range(8):
+            await self.say(agent, "请给我一个办法", f"solve{i}")
+            await self.client.put(
+                f"/turns/solve{i}/feedback", json={"value": "unhelpful"}
+            )
+        await self.say(agent, "我再说一点", "repair")
+        await self.say(agent, "还有件事", "paced")
+        paced = self.store.get("turn", "paced")["trace"]
+        self.assertEqual(paced["coordination"]["winner_role"], "actor")
+        self.assertNotEqual(paced["support_policy"]["action"], "small_step")
+        await self.say(agent, "请给我一个办法", "requested")
+        self.assertEqual(
+            self.store.get("turn", "requested")["trace"]["support_policy"]["action"],
+            "small_step",
+        )
+        await self.say(agent, "先别给我提建议", "refusal")
+        self.assertEqual(
+            self.store.get("turn", "refusal")["trace"]["support_policy"]["action"],
+            "empathize",
+        )
+
+    async def test_interruption_and_safety_overrides_are_excluded_from_learning(self):
+        agent = self.agent()
+        await self.say(agent, "接着聊", "ordinary")
+        await self.client.put("/turns/ordinary/feedback", json={"value": "helpful"})
+        for change in (
+            {"generation": "pending"},
+            {"generation": "failed"},
+            {"generation": "completed", "playback": "interrupted"},
+        ):
+            self.store.update_turn("ordinary", **change)
+            self.assertEqual(self.store.support_policy().rated_turns, 0)
+        trace = self.store.get("turn", "ordinary")["trace"]
+        for flag in (
+            "output_safety_override",
+            "late_output_flag",
+            "output_policy_override",
+        ):
+            self.store.update_turn(
+                "ordinary", playback="unconfirmed", trace={**trace, flag: True}
+            )
+            self.assertEqual(self.store.support_policy().rated_turns, 0)
 
     def test_explicit_mode_clear_and_latest_text(self):
         estimator = IntentEstimator()

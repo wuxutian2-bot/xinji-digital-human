@@ -7,6 +7,7 @@ import { useAiState } from '@/context/ai-state-context';
 import { useSubtitle } from '@/context/subtitle-context';
 import { useChatHistory } from '@/context/chat-history-context';
 import { audioTaskQueue } from '@/utils/task-queue';
+import { listeningBehavior } from '@/utils/listening-behavior';
 import { audioManager } from '@/utils/audio-manager';
 import { toaster } from '@/components/ui/toaster';
 import { useWebSocket } from '@/context/websocket-context';
@@ -215,6 +216,10 @@ export const useAudioTask = () => {
           }
         }, { once: true });
 
+        audio.addEventListener('playing', () => {
+          if (audioManager.isCurrentAudio(audio)) listeningBehavior.clear();
+        }, { once: true });
+
         audio.addEventListener('ended', () => {
           if (!isFinished && audioManager.isCurrentAudio(audio)) receipt('completed');
           console.log("Audio playback completed");
@@ -229,6 +234,7 @@ export const useAudioTask = () => {
 
         audio.load();
       } else {
+        listeningBehavior.clear();
         receipt('silent');
         resolve();
       }

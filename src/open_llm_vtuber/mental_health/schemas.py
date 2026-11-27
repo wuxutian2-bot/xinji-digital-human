@@ -132,9 +132,33 @@ class InteractionIntent(BaseModel):
 
 
 AgentRole = Literal[
-    "safety", "state", "intent", "feedback", "history", "decision_model"
+    "safety",
+    "state",
+    "intent",
+    "feedback",
+    "history",
+    "decision_model",
+    "actor",
+    "reviewer",
 ]
+SupportAction = Literal["empathize", "clarify", "follow_up", "small_step", "ground"]
+
+
+class SupportPolicyTrace(BaseModel):
+    """Local plan review and replay features, with no conversation text."""
+
+    action: SupportAction
+    context: str
+    rated_turns: int = Field(ge=0)
+    review: Literal["accepted", "revised"]
+    review_reason: (
+        Literal["align_plan", "advice_not_requested", "ease_questioning"] | None
+    ) = None
+
+
 ProposalEvidence = Literal[
+    "learned_preference",
+    "plan_revised",
     "safety_priority",
     "input_safety_clear",
     "input_boundary_response",
@@ -148,6 +172,7 @@ ProposalEvidence = Literal[
     "advice_declined",
     "listen_requested",
     "advice_requested",
+    "voice_check_in",
     "clarification_requested",
     "intent_unspecified",
     "negative_feedback",
@@ -188,6 +213,7 @@ class CoordinationTrace(BaseModel):
             "advice_declined",
             "listen_requested",
             "advice_requested",
+            "voice_check_in",
             "clarification_requested",
             "negative_feedback",
             "output_safety_override",
@@ -195,6 +221,8 @@ class CoordinationTrace(BaseModel):
             "protocol_control_ignored",
             "protocol_boundary_response",
             "history_rising",
+            "learned_preference",
+            "plan_revised",
         ]
     ] = Field(default_factory=list, max_length=8)
 
@@ -210,6 +238,10 @@ class CoordinationTrace(BaseModel):
 
 class DecisionTrace(BaseModel):
     """Local execution facts; never accepted from the decision model."""
+
+    support_policy: SupportPolicyTrace | None = Field(
+        None, exclude_if=lambda value: value is None
+    )
 
     safety_layer: SafetyLayerTrace | None = Field(
         None, exclude_if=lambda value: value is None
@@ -272,7 +304,13 @@ class PsychologicalState(BaseModel):
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     schema_version: Literal[1, 2, 3, 4] = 1
     estimator_source: Literal[
-        "legacy", "keyword_v1", "context_v2", "llm_v1", "user_correction", "user_report"
+        "legacy",
+        "keyword_v1",
+        "context_v2",
+        "llm_v1",
+        "onnx_v1",
+        "user_correction",
+        "user_report",
     ] = "legacy"
     estimator_fallback_reason: (
         Literal["timeout", "api_error", "invalid_response"] | None
@@ -381,10 +419,25 @@ class DecisionCapabilities(BaseModel):
     )
 
 
+ClarificationFocus = Literal[
+    "voice_check_in",
+    "ambivalence",
+    "assumed_judgment",
+    "catastrophizing",
+    "all_or_nothing",
+    "overgeneralization",
+    "emotional_reasoning",
+    "review_evidence",
+    "explore_reason",
+]
+
+
 class DecisionContext(BaseModel):
     """Inputs supplied to the decision layer for a single interaction."""
 
     user_text: str
+    # Current-turn working hypothesis, never a longitudinal user attribute.
+    clarification_focus: ClarificationFocus | None = None
     protocol_control_detected: bool = False
     current_state: PsychologicalState
     recent_states: list[PsychologicalState] = Field(default_factory=list)

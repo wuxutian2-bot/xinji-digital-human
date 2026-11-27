@@ -8,9 +8,26 @@ function AIStateIndicator(): JSX.Element {
   const { aiState } = useAiState();
   const styles = footerStyles.aiIndicator;
 
+  const isSpeaking = aiState === 'thinking-speaking';
+  const isListening = aiState === 'listening';
+  const dotColor = isSpeaking ? '#F6C868' : isListening ? '#45F0F8' : '#3CE6EE';
+
   return (
     <Box {...styles.container}>
-      <Text {...styles.text}>{t(`aiState.${aiState}`)}</Text>
+      <img
+        src="/ppt-assets/crystal-ball.png"
+        alt=""
+        aria-hidden="true"
+        style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+      />
+      <Box
+        w="7px"
+        h="7px"
+        borderRadius="full"
+        bg={dotColor}
+        boxShadow={`0 0 8px ${dotColor}`}
+      />
+      <Text {...styles.text}>协调器 · {t(`aiState.${aiState}`)}</Text>
     </Box>
   );
 }

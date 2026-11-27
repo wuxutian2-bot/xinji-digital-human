@@ -16,50 +16,123 @@ import { useWebSocket } from '@/context/websocket-context';
 import { FaTools, FaCheck, FaTimes } from 'react-icons/fa';
 import { useTranslation } from 'react-i18next';
 import { ReplyControls } from '@/components/companion/companion-controls';
+import { useCompanion } from '@/components/companion/companion-context';
 
-// Main component
-function ChatHistoryPanel(): JSX.Element {
+function EmptySanctuaryGuide(): JSX.Element {
   const { t } = useTranslation();
-  const { messages } = useChatHistory(); // Get messages directly from context
+  const { mode, selectMode, show } = useCompanion();
+  return (
+    <div className="xj xj-sanctuary-empty">
+      <div className="xj-sanctuary-card">
+        <img
+          className="xj-sanctuary-watermark"
+          src="/ppt-assets/headphones.png"
+          alt=""
+          aria-hidden="true"
+        />
+        <div className="xj-sanctuary-top">
+          <div className="xj-sanctuary-top-copy">
+            <span className="xj-sanctuary-tag">
+              <img src="/ppt-assets/shield.png" alt="" aria-hidden="true" />
+              四项原创增量 · 让陪伴有记忆、有分寸
+            </span>
+            <h3>持续支持，记住经历也听懂当下</h3>
+            <p>
+              不必整理好情绪才开口。六角色智能体协同仲裁，优先尊重你此刻的诉求：
+            </p>
+          </div>
+          <img
+            className="xj-sanctuary-hero-chibi"
+            src="/ppt-assets/chibi-wand.png"
+            alt=""
+            aria-hidden="true"
+          />
+        </div>
+        <div className="xj-sanctuary-pillars">
+          <button
+            type="button"
+            aria-pressed={mode === 'listen'}
+            onClick={() => selectMode(mode === 'listen' ? null : 'listen')}
+          >
+            <img src="/ppt-assets/chibi-wink.png" alt="" aria-hidden="true" />
+            <div className="xj-pillar-text">
+              <strong>01 | 先听我说 · 支持性倾听</strong>
+              <span>Calm 柔和语调 · 专注倾听不急着给建议</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'clarify'}
+            onClick={() => selectMode(mode === 'clarify' ? null : 'clarify')}
+          >
+            <img src="/ppt-assets/chibi-book.png" alt="" aria-hidden="true" />
+            <div className="xj-pillar-text">
+              <strong>02 | 帮我梳理 · 反映与澄清</strong>
+              <span>Warm 共情语调 · 结合跨日记忆理清脉络</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'solve'}
+            onClick={() => selectMode(mode === 'solve' ? null : 'solve')}
+          >
+            <img src="/ppt-assets/chibi-checklist.png" alt="" aria-hidden="true" />
+            <div className="xj-pillar-text">
+              <strong>03 | 一起想办法 · 共同解决问题</strong>
+              <span>Warm 稳定语调 · 拆解并保存微小小步骤</span>
+            </div>
+          </button>
+        </div>
+        <div className="xj-sanctuary-prompts">
+          <small>
+            <img src="/ppt-assets/crystal-ball.png" alt="" aria-hidden="true" />
+            同一个人，不同诉求，需要不同的回应（示例输入）：
+          </small>
+          <ul>
+            <li>“这周事情堆在一起有点累，先别给建议，我想先说说。”</li>
+            <li>“现在可以给我一些建议了，明天怎么迈出第一小步？”</li>
+          </ul>
+        </div>
+        <div className="xj-sanctuary-footer">
+          <span>{t('sidebar.noMessages')}</span>
+          <button type="button" className="xj-text-button" onClick={() => show('trend')}>
+            查看跨日记忆与六角色仲裁 ›
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ChatHistoryPanel(): JSX.Element {
+  const { messages } = useChatHistory();
   const { confName } = useConfig();
   const { baseUrl } = useWebSocket();
-  const userName = "Me";
+  const userName = '我';
 
-  const validMessages = messages.filter((msg) => msg.content || // Keep messages with content
-     (msg.type === 'tool_call_status' && msg.status === 'running') || // Keep running tools
-     (msg.type === 'tool_call_status' && msg.status === 'completed') || // Keep completed tools
-     (msg.type === 'tool_call_status' && msg.status === 'error'), // Keep error tools
+  const validMessages = messages.filter(
+    (msg) =>
+      msg.content ||
+      (msg.type === 'tool_call_status' && msg.status === 'running') ||
+      (msg.type === 'tool_call_status' && msg.status === 'completed') ||
+      (msg.type === 'tool_call_status' && msg.status === 'error'),
   );
+  const latestQuestion = [...validMessages].reverse().find((msg) => msg.role === 'human');
 
   return (
-    <Box
-      h="full"
-      overflow="hidden"
-      bg="gray.900"
-    >
+    <Box h="full" overflow="hidden" bg="transparent">
       <Global styles={chatPanelStyles} />
       <MainContainer>
         <ChatContainer>
           <ChatMessageList>
             {validMessages.length === 0 ? (
-              <Box
-                display="flex"
-                alignItems="center"
-                justifyContent="center"
-                height="100%"
-                color="whiteAlpha.500"
-                fontSize="sm"
-              >
-                {t('sidebar.noMessages')}
-              </Box>
+              <EmptySanctuaryGuide />
             ) : (
-              validMessages.map((msg) => {
-                // Check if it's a tool call message
+              validMessages.map((msg, index) => {
                 if (msg.type === 'tool_call_status') {
                   return (
-                    // Render Tool Call Indicator using msg properties
                     <Flex
-                      key={msg.id} // Use tool_id as key
+                      key={msg.id}
                       {...sidebarStyles.toolCallIndicator.container}
                       alignItems="center"
                     >
@@ -68,25 +141,24 @@ function ChatHistoryPanel(): JSX.Element {
                         {...sidebarStyles.toolCallIndicator.icon}
                       />
                       <Text {...sidebarStyles.toolCallIndicator.text}>
-                        {/* {msg.tool_name}: {msg.status === 'running' ? 'Running...' : msg.content} */}
-                        {msg.status === "running" ? `${msg.name} is using tool ${msg.tool_name}` : `${msg.name} used tool ${msg.tool_name}`}
+                        {msg.status === 'running'
+                          ? `${msg.name} is using tool ${msg.tool_name}`
+                          : `${msg.name} used tool ${msg.tool_name}`}
                       </Text>
-                      {/* Show spinner if running, checkmark if completed, maybe error icon? */}
-                      {msg.status === "running" && (
+                      {msg.status === 'running' && (
                         <Spinner
                           size="xs"
                           color={sidebarStyles.toolCallIndicator.spinner.color}
                           ml={sidebarStyles.toolCallIndicator.spinner.ml}
                         />
                       )}
-                      {msg.status === "completed" && (
+                      {msg.status === 'completed' && (
                         <Icon
                           as={FaCheck}
                           {...sidebarStyles.toolCallIndicator.completedIcon}
                         />
                       )}
-                      {/* Optional: Add an error icon */}
-                      {msg.status === "error" && (
+                      {msg.status === 'error' && (
                         <Icon
                           as={FaTimes}
                           {...sidebarStyles.toolCallIndicator.errorIcon}
@@ -94,17 +166,17 @@ function ChatHistoryPanel(): JSX.Element {
                       )}
                     </Flex>
                   );
-                } 
-                // Render Standard Chat Message (human or ai text)
+                }
                 return (
                   <ChatMessage
                     key={msg.id}
                     model={{
                       message: msg.content,
                       sentTime: msg.timestamp,
-                      sender: msg.role === 'ai'
-                        ? (msg.name || confName || 'AI')
-                        : userName,
+                      sender:
+                        msg.role === 'ai'
+                          ? msg.name || confName || '心迹'
+                          : userName,
                       direction: msg.role === 'ai' ? 'incoming' : 'outgoing',
                       position: 'single',
                     }}
@@ -117,23 +189,36 @@ function ChatHistoryPanel(): JSX.Element {
                           <img
                             src={`${baseUrl}/avatars/${msg.avatar}`}
                             alt="avatar"
-                            style={{ width: '100%', height: '100%', borderRadius: '50%' }}
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              borderRadius: '50%',
+                            }}
                             onError={(e) => {
                               const target = e.target as HTMLImageElement;
-                              const fallbackName = msg.name || confName || 'A';
-                              target.outerHTML = `<div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; border-radius: 50%; background-color: var(--chakra-colors-blue-500); color: white; font-size: 14px;">${fallbackName[0].toUpperCase()}</div>`;
+                              target.src = '/ppt-assets/chibi-wink.png';
                             }}
                           />
                         ) : (
-                          (msg.name && msg.name[0].toUpperCase()) ||
-                            (confName && confName[0].toUpperCase()) ||
-                            'A'
+                          <img
+                            src="/ppt-assets/chibi-wink.png"
+                            alt="心迹"
+                            style={{ width: '100%', height: '100%', borderRadius: '50%' }}
+                          />
                         )
                       ) : (
                         userName[0].toUpperCase()
                       )}
                     </ChatAvatar>
-                    {msg.role === 'ai' && <ChatMessage.Footer><ReplyControls turnId={msg.turn_id} answer={msg.content} /></ChatMessage.Footer>}
+                    {msg.role === 'ai' && (
+                      <ChatMessage.Footer>
+                        <ReplyControls
+                          turnId={msg.turn_id}
+                          answer={msg.content}
+                          latestQuestion={index === validMessages.length - 1 ? latestQuestion?.content : undefined}
+                        />
+                      </ChatMessage.Footer>
+                    )}
                   </ChatMessage>
                 );
               })

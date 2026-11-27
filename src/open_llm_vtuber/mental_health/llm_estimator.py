@@ -125,8 +125,8 @@ def resolve_estimated_intent(rule, estimated):
     result = estimated.model_copy(deep=True)
     if (
         result.advice_preference == "unspecified"
-        and rule.preference_source == "recent_turn"
-    ):
+        or rule.advice_preference == "declined"
+    ) and rule.preference_source == "recent_turn":
         result.advice_preference = rule.advice_preference
         result.preference_source = rule.preference_source
         result.evidence_codes.append("carried_preference")

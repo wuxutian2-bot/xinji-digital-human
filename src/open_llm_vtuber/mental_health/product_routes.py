@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .companion_store import companion_for, utc_now
 from .long_term import DIMENSIONS, SOURCES
-from .schemas import UserStateReport
+from .schemas import DimensionName, UserStateReport
 from .voice_preferences import VoicePreferences, VoicePreview, VoiceSelection
 
 
@@ -26,7 +26,22 @@ class Feedback(StrictBody):
     value: Literal["helpful", "unhelpful", "unspecified"]
 
 
+class ActionPlan(StrictBody):
+    method: Literal["task_split", "breathing", "short_break", "other"]
+    scene: Literal["speaking", "study", "relationships", "daily", "general"]
+    dimension: DimensionName
+
+
+class ActionStart(ActionPlan):
+    score: int | None = Field(default=None, ge=0, le=10, strict=True)
+
+
+class ActionReview(StrictBody):
+    score: int = Field(ge=0, le=10, strict=True)
+
+
 class ActionCreate(StrictBody):
+    plan: ActionPlan | None = None
     text: str = Field(min_length=1, max_length=300)
     turn_id: str = Field(min_length=1, max_length=64)
 
@@ -34,6 +49,11 @@ class ActionCreate(StrictBody):
 class ActionUpdate(StrictBody):
     status: Literal["pending", "completed", "skipped"]
     feedback: Literal["helpful", "unhelpful", "unspecified"] = "unspecified"
+
+
+class PersonalExperience(StrictBody):
+    text: str = Field(min_length=1, max_length=300)
+    scene: Literal["speaking", "study", "relationships", "daily", "general"]
 
 
 class Consent(StrictBody):
@@ -56,6 +76,20 @@ class ExperienceEvent(StrictBody):
 
 def weekly_review(trend):
     labels = {"stress": "压力", "anxiety": "焦虑感", "low_mood": "低落感"}
+    if trend.get("method") == "kalman":
+        lines = []
+        for dim, metric in trend["fusion"]["dimensions"].items():
+            line = f"{labels[dim]}本周有 {metric['observed_days']}/7 天直接记录"
+            if metric["status"] == "usable":
+                low, high = metric["interval80"]
+                kind = "当日融合估计" if metric["age_days"] == 0 else "当日预测"
+                line += f"，{kind} {metric['mean'] * 10:.1f}/10，80%模型区间 {low * 10:.1f}～{high * 10:.1f}"
+                if metric["alert"]:
+                    line += f"，自 {metric['alert_started_at']} 起持续高于个人基线"
+            else:
+                line += "，直接记录不足或已过期，暂不判断变化"
+            lines.append(line + "。")
+        return lines
     origins = {
         "system_estimate": "系统估计",
         "user_report": "你的自报",
@@ -263,18 +297,17 @@ def init_product_routes(context):
     @router.put("/turns/{turn_id}/feedback")
     def feedback(turn_id: str, body: Feedback):
         s = writable_store()
-        turn = item("turn", turn_id)
-        if turn.get("record_id"):
-            s.memory.correct(turn["record_id"], {"interaction_feedback": body.value})
         result = s.update_turn(
             turn_id, feedback=body.value, feedback_updated_at=utc_now()
         )
+        if result is None:
+            raise HTTPException(404, "当前档案中没有这条记录。")
         s.event("response_feedback", outcome=body.value)
         return result
 
     @router.get("/actions")
     def actions():
-        return store().list("action")
+        return store().action_history()
 
     @router.post("/actions", status_code=201)
     def create_action(body: ActionCreate):
@@ -283,25 +316,71 @@ def init_product_routes(context):
         if turn.get("final_strategy") != "collaborative_problem_solving":
             raise HTTPException(409, "请先明确选择一起想办法，再保存你确认的小步骤。")
         try:
-            return store().create_action(body.text, body.turn_id)
+            return store().create_action(
+                body.text,
+                body.turn_id,
+                plan=body.plan.model_dump() if body.plan else None,
+                synthetic=turn.get("synthetic", context.system_config.synthetic_demo),
+            )
         except ValueError as error:
             raise HTTPException(409, str(error)) from None
+
+    def record_action(operation, action_id, *args):
+        try:
+            return operation(action_id, *args)
+        except KeyError:
+            raise HTTPException(404, "当前档案中没有这个小步骤。") from None
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.put("/actions/{action_id}/start")
+    def start_action(action_id: str, body: ActionStart):
+        return record_action(
+            writable_store().start_action,
+            action_id,
+            body.model_dump(exclude={"score"}),
+            body.score,
+        )
+
+    @router.put("/actions/{action_id}/review")
+    def review_action(action_id: str, body: ActionReview):
+        return record_action(writable_store().review_action, action_id, body.score)
 
     @router.patch("/actions/{action_id}")
     def update_action(action_id: str, body: ActionUpdate):
         s = writable_store()
-        action = item("action", action_id)
-        if body.status == "pending" and action["status"] != "pending":
-            raise HTTPException(409, "已结束的小步骤不能重新打开，请新建。")
         if body.status != "completed" and body.feedback != "unspecified":
             raise HTTPException(422, "请完成小步骤后再评价帮助程度。")
-        result = s.put(
-            "action",
-            action_id,
-            {**action, **body.model_dump(), "updated_at": utc_now()},
-        )
-        s.event("action_updated", outcome=body.status)
-        return result
+        return record_action(s.update_action, action_id, body.status, body.feedback)
+
+    @router.get("/experiences")
+    def experiences():
+        return store().list("experience", limit=-1)
+
+    @router.put("/experiences/{action_id}")
+    def save_experience(action_id: str, body: PersonalExperience):
+        try:
+            return writable_store().save_experience(action_id, body.text, body.scene)
+        except KeyError:
+            raise HTTPException(404, "当前档案中没有这个小步骤。") from None
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+
+    @router.delete("/experiences/{action_id}")
+    def delete_experience(action_id: str):
+        store().delete_experience(action_id)
+        return {"ok": True}
+
+    @router.post("/experiences/{action_id}/reuse", status_code=201)
+    def reuse_experience(action_id: str):
+        try:
+            return writable_store().create_action(
+                experience_id=action_id, synthetic=context.system_config.synthetic_demo
+            )
+        except KeyError:
+            raise HTTPException(404, "这条经验已不在当前档案中。") from None
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
 
     @router.post("/events", status_code=201)
     def event(body: ExperienceEvent):

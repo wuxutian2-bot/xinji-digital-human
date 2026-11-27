@@ -5,27 +5,27 @@ const isElectron = window.api !== undefined;
 const commonStyles = {
   scrollbar: {
     '&::-webkit-scrollbar': {
-      width: '4px',
+      width: '5px',
     },
     '&::-webkit-scrollbar-track': {
-      bg: 'whiteAlpha.100',
+      bg: 'rgba(12, 36, 70, 0.4)',
       borderRadius: 'full',
     },
     '&::-webkit-scrollbar-thumb': {
-      bg: 'whiteAlpha.300',
+      bg: 'rgba(60, 230, 238, 0.35)',
       borderRadius: 'full',
     },
   },
   panel: {
     border: '1px solid',
-    borderColor: 'whiteAlpha.200',
-    borderRadius: 'lg',
-    bg: 'blackAlpha.400',
+    borderColor: 'rgba(72, 212, 236, 0.32)',
+    borderRadius: '16px',
+    bg: 'rgba(13, 35, 68, 0.72)',
   },
   title: {
     fontSize: 'lg',
     fontWeight: 'semibold',
-    color: 'white',
+    color: '#EAF4FF',
     mb: 4,
   },
 };
@@ -37,17 +37,19 @@ export const sidebarStyles = {
       left: 0,
       top: 0,
       height: '100%',
-      width: 'min(440px, calc(100vw - 24px))',
-      bg: 'gray.900',
+      width: 'min(450px, calc(100vw - 24px))',
+      backgroundImage: `linear-gradient(180deg, rgba(6, 22, 49, 0.84) 0%, rgba(9, 31, 66, 0.90) 100%), url('/ppt-assets/bg-starry.png')`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'left center',
       transform: isCollapsed
         ? 'translateX(calc(-100% + 24px))'
         : 'translateX(0)',
       transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
       display: 'flex',
       flexDirection: 'column' as const,
-      gap: 4,
+      gap: 2,
       overflow: isCollapsed ? 'visible' : 'hidden',
-      pb: '4',
+      pb: '3',
     }),
     toggleButton: {
       position: 'absolute',
@@ -59,18 +61,18 @@ export const sidebarStyles = {
       alignItems: 'center',
       justifyContent: 'center',
       cursor: 'pointer',
-      color: 'whiteAlpha.700',
-      _hover: { color: 'white' },
+      color: '#7CE8F4',
+      _hover: { color: '#FFFFFF', bg: 'rgba(60, 230, 238, 0.14)' },
       bg: 'transparent',
-      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-      zIndex: 1,
+      transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+      zIndex: 5,
     },
     content: {
       flex: 1,
       width: '100%',
       display: 'flex',
       flexDirection: 'column' as const,
-      gap: 4,
+      gap: 2,
       overflow: 'hidden',
     },
     header: {
@@ -128,7 +130,7 @@ export const sidebarStyles = {
       p: 2,
       borderRadius: 'md',
       _hover: {
-        bg: 'whiteAlpha.50',
+        bg: 'whiteAlpha.100',
       },
     },
   },
@@ -138,7 +140,7 @@ export const sidebarStyles = {
       display: 'flex',
       position: 'relative',
       _hover: {
-        bg: 'whiteAlpha.50',
+        bg: 'whiteAlpha.100',
       },
       py: 1,
       px: 2,
@@ -151,14 +153,14 @@ export const sidebarStyles = {
     },
     text: {
       fontSize: 'xs',
-      color: 'whiteAlpha.900',
+      color: '#EAF4FF',
     },
     dot: {
       position: 'absolute',
       w: '2',
       h: '2',
       borderRadius: 'full',
-      bg: 'white',
+      bg: '#3CE6EE',
       top: '2',
     },
   },
@@ -172,66 +174,68 @@ export const sidebarStyles = {
       css: commonStyles.scrollbar,
     },
     historyItem: {
-      mb: 4,
-      p: 3,
-      borderRadius: 'md',
-      bg: 'whiteAlpha.50',
+      mb: 3,
+      p: 3.5,
+      borderRadius: '12px',
+      bg: 'rgba(19, 46, 82, 0.85)',
+      border: '1px solid rgba(72, 212, 236, 0.32)',
       cursor: 'pointer',
       transition: 'all 0.2s',
       _hover: {
-        bg: 'whiteAlpha.100',
+        bg: 'rgba(26, 65, 114, 0.92)',
+        borderColor: '#3CE6EE',
       },
     },
     historyItemSelected: {
-      bg: 'whiteAlpha.200',
-      borderLeft: '3px solid',
-      borderColor: 'blue.500',
+      bg: 'rgba(14, 86, 186, 0.65)',
+      borderLeft: '4px solid',
+      borderColor: '#3CE6EE',
     },
     historyHeader: {
       display: 'flex',
       justifyContent: 'space-between',
       alignItems: 'center',
-      mb: 2,
+      mb: 1.5,
     },
     timestamp: {
-      fontSize: 'sm',
-      color: 'whiteAlpha.700',
+      fontSize: 'xs',
+      color: '#8CC2F0',
       fontFamily: 'mono',
     },
     deleteButton: {
       variant: 'ghost' as const,
       colorScheme: 'red' as const,
       size: 'sm' as const,
-      color: 'red.300',
-      opacity: 0.8,
+      color: '#FCA5A5',
+      opacity: 0.85,
       _hover: {
         opacity: 1,
-        bg: 'whiteAlpha.200',
+        bg: 'rgba(248, 113, 113, 0.16)',
       },
     },
     messagePreview: {
       fontSize: 'sm',
-      color: 'whiteAlpha.900',
+      color: '#EAF4FF',
       noOfLines: 2,
       overflow: 'hidden',
       textOverflow: 'ellipsis',
     },
     drawer: {
       content: {
-        background: 'var(--chakra-colors-gray-900)',
+        background: '#081D3D',
         maxWidth: '440px',
         marginTop: isElectron ? '30px' : '0',
         height: isElectron ? 'calc(100vh - 30px)' : '100vh',
       },
       title: {
-        color: 'white',
+        color: '#FFFFFF',
       },
       closeButton: {
-        color: 'white',
+        color: '#FFFFFF',
       },
       actionButton: {
-        color: 'white',
-        borderColor: 'white',
+        color: '#3CE6EE',
+        borderColor: '#3CE6EE',
         variant: 'outline' as const,
       },
     },
@@ -304,7 +308,6 @@ export const sidebarStyles = {
     } as const,
   },
 
-  // Add Browser Panel Styles
   browserPanel: {
     container: {
       width: '97%',
@@ -350,7 +353,7 @@ export const sidebarStyles = {
     },
     tabs: {
       width: '100%',
-      bg: 'whiteAlpha.50',
+      bg: 'rgba(15, 40, 74, 0.85)',
       borderRadius: 'lg',
       p: '1',
     },
@@ -359,7 +362,7 @@ export const sidebarStyles = {
       gap: '2',
     },
     trigger: {
-      color: 'whiteAlpha.700',
+      color: '#9EC5E8',
       display: 'flex',
       alignItems: 'center',
       gap: 2,
@@ -367,12 +370,12 @@ export const sidebarStyles = {
       py: 2,
       borderRadius: 'md',
       _hover: {
-        color: 'white',
-        bg: 'whiteAlpha.50',
+        color: '#FFFFFF',
+        bg: 'whiteAlpha.100',
       },
       _selected: {
-        color: 'white',
-        bg: 'whiteAlpha.200',
+        color: '#061B36',
+        bg: '#3CE6EE',
       },
     },
   },
@@ -384,7 +387,7 @@ export const sidebarStyles = {
     sectionTitle: {
       fontSize: 'lg',
       fontWeight: 'semibold',
-      color: 'white',
+      color: '#FFFFFF',
       mb: 3,
     },
     inviteBox: {
@@ -392,11 +395,11 @@ export const sidebarStyles = {
       gap: 2,
     },
     input: {
-      bg: 'whiteAlpha.100',
-      border: 'none',
-      color: 'white',
+      bg: 'rgba(15, 40, 74, 0.85)',
+      border: '1px solid rgba(72, 212, 236, 0.35)',
+      color: '#FFFFFF',
       _placeholder: {
-        color: 'whiteAlpha.400',
+        color: '#8AB4DB',
       },
     },
     memberList: {
@@ -410,10 +413,10 @@ export const sidebarStyles = {
       alignItems: 'center',
       p: 2,
       borderRadius: 'md',
-      bg: 'whiteAlpha.100',
+      bg: 'rgba(15, 40, 74, 0.85)',
     },
     memberText: {
-      color: 'white',
+      color: '#FFFFFF',
       fontSize: 'sm',
     },
     removeButton: {
@@ -425,14 +428,14 @@ export const sidebarStyles = {
       },
     },
     button: {
-      color: 'white',
-      bg: 'whiteAlpha.100',
+      color: '#FFFFFF',
+      bg: 'rgba(20, 56, 102, 0.85)',
       _hover: {
-        bg: 'whiteAlpha.200',
+        bg: 'rgba(28, 76, 136, 0.95)',
       },
     },
     clipboardButton: {
-      color: 'white',
+      color: '#FFFFFF',
       bg: 'transparent',
       _hover: {
         bg: 'whiteAlpha.200',
@@ -441,39 +444,38 @@ export const sidebarStyles = {
     },
   },
 
-  // Add styles for the Tool Call Indicator
   toolCallIndicator: {
     container: {
-      pl: '44px', // Indent to align with message content (avatar width + gap)
-      my: '1', // Reduced vertical margin (e.g., 4px if theme space 1 = 4px)
+      pl: '44px',
+      my: '1',
       gap: 2,
       width: '100%',
-      minHeight: '24px', // Ensure minimum height
-      display: 'flex', // Ensure display is flex
-      alignItems: 'center', // Keep vertical alignment
-      justifyContent: 'center', // Center items horizontally
+      minHeight: '24px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     icon: {
-      color: 'blue.300',
+      color: '#3CE6EE',
       boxSize: '14px',
     },
     text: {
       fontSize: 'xs',
-      color: 'whiteAlpha.700',
+      color: '#9EC5E8',
       fontStyle: 'italic',
     },
     spinner: {
       size: 'xs',
-      color: 'blue.300',
+      color: '#3CE6EE',
       ml: 0,
     },
     completedIcon: {
-      color: 'green.300',
+      color: '#3CE6EE',
       boxSize: '14px',
       ml: 0,
     },
     errorIcon: {
-      color: 'red.300',
+      color: '#FCA5A5',
       boxSize: '14px',
       ml: 0,
     },
@@ -482,75 +484,96 @@ export const sidebarStyles = {
 
 export const chatPanelStyles = css`
   .cs-message-list {
-    background: var(--chakra-colors-gray-900) !important;
-    padding: var(--chakra-space-4);
+    background: transparent !important;
+    padding: 10px 12px !important;
   }
-  
+
   .cs-message {
-    margin: 12px 0;
-    // padding-top: 20px !important;
+    margin: 14px 0 !important;
   }
 
   .cs-message__content {
-    background-color: var(--chakra-colors-gray-700) !important;
-    border-radius: var(--chakra-radii-md);
-    padding: 8px !important;
-    color: var(--chakra-colors-white) !important;
-    font-size: 0.95rem !important;
-    line-height: 1.5 !important;
-    margin-top: 4px !important;
+    background: linear-gradient(135deg, rgba(24, 56, 94, 0.92) 0%, rgba(16, 40, 72, 0.94) 100%) !important;
+    border: 1px solid rgba(72, 218, 238, 0.42) !important;
+    border-top: 3px solid #3CE6EE !important;
+    box-shadow: 0 8px 24px rgba(4, 14, 32, 0.42) !important;
+    border-radius: 4px 16px 16px 16px !important;
+    padding: 10px 14px !important;
+    color: #F2F8FF !important;
+    font-size: 0.94rem !important;
+    line-height: 1.65 !important;
+    margin-top: 6px !important;
   }
 
   .cs-message__text {
-    padding: 8px 0 !important;
+    padding: 4px 0 !important;
+    color: inherit !important;
   }
 
   .cs-message--outgoing .cs-message__content {
-    background-color: var(--chakra-colors-gray-600) !important;
+    background: linear-gradient(135deg, #0E58C2 0%, #0A3E91 100%) !important;
+    border: 1px solid rgba(90, 232, 245, 0.55) !important;
+    border-top: 3px solid #53F1FA !important;
+    border-radius: 16px 4px 16px 16px !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 8px 22px rgba(10, 62, 145, 0.45) !important;
+  }
+
+  .cs-message--outgoing .cs-message__html-content,
+  .cs-message--outgoing .cs-message__custom-content,
+  .cs-message--outgoing .cs-message__text {
+    color: #FFFFFF !important;
   }
 
   .cs-chat-container {
-    background: transparent !important;
-    border: 1px solid var(--chakra-colors-whiteAlpha-200);
-    border-radius: var(--chakra-radii-lg);
-    padding: var(--chakra-space-2);
+    background: rgba(11, 29, 58, 0.66) !important;
+    backdrop-filter: blur(12px) !important;
+    border: 1px solid rgba(68, 214, 236, 0.30) !important;
+    border-radius: 16px !important;
+    padding: 4px !important;
+    box-shadow: inset 0 1px 0 rgba(120, 230, 250, 0.16) !important;
   }
 
   .cs-main-container {
     border: none !important;
     background: transparent !important;
-    width: calc(100% - 24px) !important;
-    margin-left: 0 !important;
+    width: calc(100% - 26px) !important;
+    margin-left: 12px !important;
+    padding-bottom: 4px !important;
   }
 
   .cs-message__sender {
     position: absolute !important;
-    top: 0 !important;
-    left: 36px !important;
-    font-size: 0.875rem !important;
+    top: -2px !important;
+    left: 38px !important;
+    font-size: 0.78rem !important;
     font-weight: 600 !important;
-    color: var(--chakra-colors-whiteAlpha-900) !important;
+    color: #7CE8F4 !important;
   }
 
   .cs-message__content-wrapper {
-    max-width: 80%;
+    max-width: 84%;
     margin: 0 8px;
   }
 
   .cs-avatar {
-    background-color: var(--chakra-colors-blue-500) !important;
+    background: linear-gradient(135deg, #16488C 0%, #0D2D5E 100%) !important;
+    border: 1.5px solid #3CE6EE !important;
     color: white !important;
-    width: 28px !important;
-    height: 28px !important;
-    font-size: 14px !important;
+    width: 32px !important;
+    height: 32px !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
     border-radius: 50% !important;
+    box-shadow: 0 0 12px rgba(60, 230, 238, 0.35) !important;
   }
 
   .cs-message--outgoing .cs-avatar {
-    background-color: var(--chakra-colors-green-500) !important;
+    background: linear-gradient(135deg, #2CE0EA 0%, #0E6FD4 100%) !important;
+    color: #05162E !important;
   }
 
   .cs-message__header {

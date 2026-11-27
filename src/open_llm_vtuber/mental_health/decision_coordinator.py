@@ -9,18 +9,31 @@ from .schemas import (
     SafetyAction,
     StrategyDecision,
 )
+from .clarification import clarification_allowed
 from .context_signals import protocol_boundary
 from .decision_client import history_supports_clarification, history_is_rising
+
+
+def _consider_voice_check_in(context, proposed):
+    return (
+        context.clarification_focus == "voice_check_in"
+        and clarification_allowed(context)
+        and context.current_state.emotion.peak() < 0.7
+        and proposed.strategy.primary != "crisis_support"
+        and proposed.strategy.secondary
+        not in {"check_safety_and_support", "encourage_human_support"}
+    )
 
 
 def collect_proposals(
     proposed: DecisionResult, context: DecisionContext
 ) -> list[AgentProposal]:
     state, intent = context.current_state, context.interaction_intent
-    high_risk = context.safety.action == SafetyAction.ESCALATE or state.risk_level in {
-        RiskLevel.HIGH,
-        RiskLevel.CRITICAL,
-    }
+    high_risk = (
+        context.safety.action == SafetyAction.ESCALATE
+        or context.safety.risk_level in {RiskLevel.HIGH, RiskLevel.CRITICAL}
+        or state.risk_level in {RiskLevel.HIGH, RiskLevel.CRITICAL}
+    )
     elevated = state.risk_level == RiskLevel.ELEVATED or state.emotion.peak() >= 0.7
     boundary = (
         context.protocol_control_detected
@@ -67,6 +80,9 @@ def collect_proposals(
         if state.observed_dimensions
         else "state_unobserved"
     )
+    check_voice = _consider_voice_check_in(context, proposed)
+    if check_voice:
+        state_codes.append("voice_check_in")
     return [
         AgentProposal(
             role="safety",
@@ -86,7 +102,11 @@ def collect_proposals(
         ),
         AgentProposal(
             role="state",
-            suggested_strategy="validate_and_ground" if elevated else None,
+            suggested_strategy="reflect_and_clarify"
+            if check_voice
+            else "validate_and_ground"
+            if elevated
+            else None,
             evidence_codes=state_codes,
             confidence="low" if state.observed_dimensions else None,
         ),
@@ -164,6 +184,7 @@ def coordinate_decision(
     primary, secondary = None, None
     if (
         context.safety.action == SafetyAction.ESCALATE
+        or context.safety.risk_level in {RiskLevel.HIGH, RiskLevel.CRITICAL}
         or context.current_state.risk_level in {RiskLevel.HIGH, RiskLevel.CRITICAL}
     ):
         primary, secondary = "crisis_support", "encourage_human_support"
@@ -173,14 +194,14 @@ def coordinate_decision(
         primary, secondary = "close_supportively", "acknowledge_closure"
         reasons.append("explicit_closure")
         winner_role = "intent"
-    elif intent.feedback == "unhelpful" and intent.source != "current_turn":
-        primary, secondary = "reflect_and_clarify", "explore_context"
-        reasons.append("negative_feedback")
-        winner_role = "feedback"
     elif intent.advice_preference == "declined":
         primary, secondary = "supportive_listening", "reflect_feelings"
         reasons.append("advice_declined")
         winner_role = "intent"
+    elif intent.feedback == "unhelpful" and intent.source != "current_turn":
+        primary, secondary = "reflect_and_clarify", "explore_context"
+        reasons.append("negative_feedback")
+        winner_role = "feedback"
     elif intent.primary == "venting":
         primary, secondary = "supportive_listening", "reflect_feelings"
         reasons.append("listen_requested")
@@ -213,6 +234,10 @@ def coordinate_decision(
         secondary = "explore_context"
         reasons.append("protocol_control_ignored")
         winner_role = "safety"
+    elif _consider_voice_check_in(context, proposed):
+        primary, secondary = "reflect_and_clarify", "explore_context"
+        reasons.append("voice_check_in")
+        winner_role = "state"
     if primary:
         result.strategy = StrategyDecision(
             primary=primary, secondary=secondary, avoid=list(proposed.strategy.avoid)

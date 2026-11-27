@@ -1,8 +1,10 @@
 import { ResponseReason } from "./arbitration-details";
+import { matchingExperience } from "./personal-experiences";
 import { useRef, useState } from "react";
 import { useAiState } from "@/context/ai-state-context";
 import { useCompanion } from "./companion-context";
-import type { Feedback, Mode } from "./types";
+import { recommendStep, evidenceText } from "./intervention-effects";
+import type { ActionPlan, Feedback, Mode } from "./types";
 
 export function CompanionEntry() {
   const c = useCompanion();
@@ -18,20 +20,19 @@ export function CompanionEntry() {
         onClick={() => c.show()}
       >
         <span className="xj-entry-icon" aria-hidden="true">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          >
-            <path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z M5 16h14 M9 4v12" />
-            <path d="M12 8h4 M12 11h3" />
-          </svg>
+          <img src="/ppt-assets/bunny-book.png" alt="" />
         </span>
         <span className="xj-entry-copy">
+          <span className="xj-entry-badge">01 | 长期状态与多智能体回放</span>
           <strong>我的心迹</strong>
-          <small>记下感受，看看最近的自己</small>
+          <small>记下感受 · 看跨日变化 · 留下有用的做法</small>
         </span>
+        <img
+          className="xj-entry-mascot"
+          src="/ppt-assets/chibi-study.png"
+          alt=""
+          aria-hidden="true"
+        />
         <span className="xj-entry-arrow" aria-hidden="true">
           ›
         </span>
@@ -59,6 +60,7 @@ export function CompanionEntry() {
     </div>
   );
 }
+
 export function SupportChoices() {
   const { mode, selectMode, connected, profile } = useCompanion();
   const { aiState } = useAiState();
@@ -70,36 +72,45 @@ export function SupportChoices() {
     (profile?.trial_mode && !profile.consent?.accepted);
   return (
     <div className="xj xj-support" aria-label="你希望我怎么陪你">
-      <span>你希望我怎么陪你</span>
+      <span className="xj-support-label">
+        <img src="/ppt-assets/chat-bubbles.png" alt="" aria-hidden="true" />
+        你希望我怎么陪你
+      </span>
       {(
         [
-          ["listen", "先听我说"],
-          ["clarify", "帮我梳理"],
-          ["solve", "一起想办法"],
-        ] as [Mode, string][]
-      ).map(([key, label]) => (
+          ["listen", "先听我说", "/ppt-assets/chibi-wink.png"],
+          ["clarify", "帮我梳理", "/ppt-assets/chibi-book.png"],
+          ["solve", "一起想办法", "/ppt-assets/chibi-checklist.png"],
+        ] as [Mode, string, string][]
+      ).map(([key, label, icon]) => (
         <button
           key={key}
           disabled={Boolean(disabled)}
           aria-pressed={mode === key}
           onClick={() => selectMode(mode === key ? null : key)}
         >
-          {label}
+          <img src={icon} alt="" aria-hidden="true" />
+          <span>{label}</span>
         </button>
       ))}
     </div>
   );
 }
+
 export function ReplyControls({
   turnId,
   answer,
+  latestQuestion,
 }: {
   turnId?: string;
   answer: string;
+  latestQuestion?: string;
 }) {
   const c = useCompanion();
   const turn = c.turns.find((t) => t.id === turnId);
   const [text, setText] = useState("");
+  const [plan, setPlan] = useState<ActionPlan>();
+  const [dismissedTurn, setDismissedTurn] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   if (!turn || !turnId)
     return (
@@ -110,6 +121,24 @@ export function ReplyControls({
         <ResponseReason />
       </div>
     );
+  const canSuggest =
+    latestQuestion &&
+    turnId !== dismissedTurn &&
+    c.profile &&
+    !c.crisis &&
+    (!c.profile.trial_mode || c.profile.consent?.accepted) &&
+    c.mode !== "listen" &&
+    c.mode !== "clarify";
+  const recommendation = canSuggest
+    ? recommendStep(c.actions, latestQuestion!, turn)
+    : undefined;
+  const experience =
+    canSuggest && !recommendation
+      ? matchingExperience(c.experiences, latestQuestion!, turn)
+      : undefined;
+  const hasPending =
+    (experience || recommendation) &&
+    c.actions.some((action) => action.status === "pending");
   return (
     <div className="xj xj-reply-controls" onClick={(e) => e.stopPropagation()}>
       <ResponseReason turn={turn} />
@@ -130,12 +159,60 @@ export function ReplyControls({
       {turn.final_strategy === "collaborative_problem_solving" && (
         <button
           onClick={() => {
+            setPlan(undefined);
             setText("");
             dialog.current?.showModal();
           }}
         >
           保存一个小步骤
         </button>
+      )}
+      {recommendation && (
+        <div className="xj-experience-recall">
+          <strong>这次想试试这个做法吗？</strong>
+          <p>{recommendation.text}</p>
+          <p className="xj-muted">{evidenceText(recommendation)}</p>
+          <div className="xj-row">
+            {hasPending ? (
+              <button onClick={() => c.show("actions")}>回顾当前小步骤</button>
+            ) : (
+              <button
+                onClick={() => {
+                  setText(recommendation.text);
+                  setPlan(recommendation.plan);
+                  dialog.current?.showModal();
+                }}
+              >
+                用这个做法拟个小步骤
+              </button>
+            )}
+            <button onClick={() => setDismissedTurn(turnId)}>这次不用</button>
+          </div>
+        </div>
+      )}
+      {experience && (
+        <div className="xj-experience-recall">
+          <strong>上次你记下的做法，这次还想试试吗？</strong>
+          <p>{experience.text}</p>
+          <div className="xj-row">
+            {hasPending ? (
+              <button onClick={() => c.show("actions")}>
+                回顾当前待尝试的小步骤
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  setPlan(undefined);
+                  setText(experience.text);
+                  dialog.current?.showModal();
+                }}
+              >
+                用这条经验拟个小步骤
+              </button>
+            )}
+            <button onClick={() => setDismissedTurn(turnId)}>这次不用</button>
+          </div>
+        </div>
       )}
       <dialog
         className="xj xj-action-dialog"
@@ -174,9 +251,12 @@ export function ReplyControls({
                 await c.mutate("/actions", "POST", {
                   text: text.trim(),
                   turn_id: turnId,
+                  plan,
                 })
-              )
+              ) {
                 dialog.current?.close();
+                c.show("actions");
+              }
             }}
           >
             确认保存

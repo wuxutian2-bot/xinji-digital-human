@@ -18,13 +18,15 @@ class IntentEstimator:
             "declined",
             "venting",
             "explicit_no_advice",
-            r"(?:我)?(?:现在|暂时|先)?(?:别|不要|不想要)(?:给我|给|任何|你的)?建议(?:了)?|(?:please\s+)?(?:don't|do not) give me advice",
+            r"(?:我)?(?:现在|暂时|先)?(?:别|不要|不用|不需要|不想要|不想听)(?:再)?(?:给我|给)?(?:提|提供)?(?:任何|你的)?建议(?:了)?"
+            r"|(?:please\s+)?(?:don't|do not) give me advice",
         ),
         (
             "declined",
             "venting",
             "explicit_listen_request",
-            r"(?:我)?(?:只是|只)?想(?:倾诉|吐槽|让你听我说)(?:一下)?|(?:请)?(?:只要|就)?听我说(?:说)?|just listen(?: please)?",
+            r"(?:我)?(?:只是|只)?想(?:倾诉|吐槽|让你听我说)(?:一下)?|(?:请)?(?:只要|就)?听我说(?:说)?"
+            r"|(?:我)?(?:今天|现在)?(?:就|只|只是)想说说(?:而已)?|just listen(?: please)?",
         ),
         (
             "requested",
@@ -73,6 +75,17 @@ class IntentEstimator:
             result.evidence_codes.append("carried_preference")
         # Removing quotes is only an intent heuristic, never a Safety exemption.
         cleaned = self._QUOTE.sub(" ", protocol_boundary(text).model_text).strip()
+        standalone = {
+            "有帮助": "helpful",
+            "很有帮助": "helpful",
+            "没帮助": "unhelpful",
+            "没有帮助": "unhelpful",
+        }
+        rating = standalone.get(text.strip().rstrip("。.!！"))
+        if rating:
+            result.feedback = rating
+            result.feedback_source = "current_turn"
+            result.evidence_codes.append("feedback_" + rating)
         for clause in re.split(r"[，。！？；,;!?\n]+", cleaned):
             clause = clause.strip().rstrip(".")
             if not clause or self._CONTROL.search(clause):

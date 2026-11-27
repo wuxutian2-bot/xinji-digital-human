@@ -175,8 +175,10 @@ class MentalHealthAgentConfig(I18nMixin, BaseModel):
     """Configuration for the mental health Agent."""
 
     dialogue: MentalHealthDialogueConfig = Field(..., alias="dialogue")
-    estimator: Literal["rule", "llm"] = "rule"
+    estimator: Literal["rule", "llm", "onnx"] = "rule"
     estimator_connection: MentalHealthDialogueConfig | None = None
+    estimator_model_dir: str = "models/state_intent_onnx"
+    estimator_quantized: bool = False
     estimator_timeout: float = Field(6.0, gt=0, le=120)
     streaming_output: bool = True
     expression_enabled: bool = True

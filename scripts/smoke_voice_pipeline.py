@@ -53,6 +53,11 @@ async def replay(url: str, paths: list[Path]) -> list[dict]:
                     raise RuntimeError(message.get("message"))
                 if kind == "user-input-transcription":
                     record["transcript"] = message["text"]
+                if kind == "companion-turn":
+                    turn = message.get("turn") or {}
+                    if turn.get("acoustic"):
+                        record["acoustic"] = turn["acoustic"]
+                        record["strategy"] = turn.get("final_strategy")
                 if kind == "audio":
                     record["response"] += message.get("display_text", {}).get(
                         "text", ""

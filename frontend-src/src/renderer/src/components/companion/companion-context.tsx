@@ -12,6 +12,7 @@ import { wsService } from "@/services/websocket-service";
 import type {
   ActionItem,
   Mode,
+  PersonalExperience,
   Profile,
   StateRecord,
   Trend,
@@ -34,6 +35,7 @@ interface CompanionContextValue {
   review: string[];
   turns: Turn[];
   actions: ActionItem[];
+  experiences: PersonalExperience[];
   mode: Mode;
   tab: Tab;
   open: boolean;
@@ -72,6 +74,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
   const [review, setReview] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [actions, setActions] = useState<ActionItem[]>([]);
+  const [experiences, setExperiences] = useState<PersonalExperience[]>([]);
   const [mode, setMode] = useState<Mode>(null);
   const [demoView] = useState(
     () => new URLSearchParams(window.location.search).get("view") === "demo",
@@ -112,12 +115,13 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
     const revision = ++generation.current;
     setLoading(true);
     try {
-      const [p, r, t, ts, a, v] = await Promise.all([
+      const [p, r, t, ts, a, e, v] = await Promise.all([
         api<Profile>("/profile"),
         api<StateRecord[]>("/states"),
         api<{ trend: Trend; review: string[] }>("/trend"),
         api<Turn[]>("/turns"),
         api<ActionItem[]>("/actions"),
+        api<PersonalExperience[]>("/experiences"),
         api<VoiceStatus>("/voice").catch(() => null),
       ]);
       if (revision !== generation.current) return;
@@ -128,6 +132,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
       setReview(t.review);
       setTurns(ts);
       setActions(a);
+      setExperiences(e);
       setError("");
     } catch (e) {
       if (revision === generation.current)
@@ -143,6 +148,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
     setRecords([]);
     setTurns([]);
     setActions([]);
+    setExperiences([]);
     setTrend(null);
     void refresh();
     return () => {
@@ -213,6 +219,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
         setRecords([]);
         setTrend(null);
         setActions([]);
+        setExperiences([]);
       }
     });
     return () => {
@@ -294,6 +301,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
         review,
         turns,
         actions,
+        experiences,
         mode,
         tab,
         open,

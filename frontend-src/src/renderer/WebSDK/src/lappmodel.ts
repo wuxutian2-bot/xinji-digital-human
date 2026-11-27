@@ -43,6 +43,7 @@ import { canvas, gl } from "./lappglmanager";
 import { LAppPal } from "./lapppal";
 import { TextureInfo } from "./lapptexturemanager";
 import { LAppWavFileHandler } from "./lappwavfilehandler";
+import { listeningBehavior } from '../../src/utils/listening-behavior';
 import { DecisionBehavior } from '../../src/utils/decision-behavior';
 import { CubismMoc } from "@framework/model/cubismmoc";
 
@@ -603,8 +604,13 @@ export class LAppModel extends CubismUserModel {
     this._model.addParameterValueById(this._idParamEyeBallY, this._dragY);
 
     // 呼吸など
+    const listening = listeningBehavior.sample(performance.now());
+    const blend = 1 - Math.exp(-Math.max(0, deltaTimeSeconds) / 0.25);
+    this.listeningGaze += blend * (listening.gazeWeight - this.listeningGaze);
+    this.listeningBreath += blend * (listening.breathRate - this.listeningBreath);
+    this.listeningAngle += blend * (listening.angleY - this.listeningAngle);
     if (this._breath != null) {
-      this._breath.updateParameters(this._model, deltaTimeSeconds);
+      this._breath.updateParameters(this._model, deltaTimeSeconds * this.listeningBreath);
     }
 
     // 物理演算の設定
@@ -637,6 +643,15 @@ export class LAppModel extends CubismUserModel {
 
     const behavior = this.decisionBehavior.sample(performance.now());
     const ids = this._model.getModel().parameters.ids;
+    if (ids.includes('ParamAngleY') && Math.abs(this.listeningAngle) > 0.01 && !behavior.angleY) {
+      this._model.addParameterValueById(this._idParamAngleY, this.listeningAngle);
+    }
+    if (this.listeningGaze > 0.001) {
+      if (ids.includes('ParamEyeBallX') && behavior.eyeX === null)
+        this._model.setParameterValueById(this._idParamEyeBallX, listening.eyeX, this.listeningGaze);
+      if (ids.includes('ParamEyeBallY') && behavior.eyeY === null)
+        this._model.setParameterValueById(this._idParamEyeBallY, listening.eyeY, this.listeningGaze);
+    }
     if (ids.includes('ParamAngleY') && behavior.angleY !== 0) {
       this._model.addParameterValueById(this._idParamAngleY, behavior.angleY);
     }
@@ -657,6 +672,9 @@ export class LAppModel extends CubismUserModel {
    * @param onFinishedMotionHandler モーション再生終了時に呼び出されるコールバック関数
    * @return 開始したモーションの識別番号を返す。個別のモーションが終了したか否かを判定するisFinished()の引数で使用する。開始できない時は[-1]
    */
+  private listeningGaze = 0;
+  private listeningBreath = 1;
+  private listeningAngle = 0;
   public readonly decisionBehavior = new DecisionBehavior();
 
   public startMotion(

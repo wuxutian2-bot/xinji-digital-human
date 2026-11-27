@@ -17,6 +17,9 @@ def resolve_support_intent(intent, mode, feedback="unspecified"):
     }
     if intent.certainty == "explicit" and intent.primary in natural:
         mode = natural[intent.primary]
+    elif intent.advice_preference == "declined" and mode == "solve":
+        mode = "listen"
+        intent.primary = "venting"
     elif mode in MODES:
         intent.primary, intent.advice_preference = MODES[mode]
         intent.certainty = "explicit"

@@ -3,6 +3,7 @@ import {
   createContext, useContext, useRef, useCallback, useEffect, useReducer, useMemo,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { listeningBehavior } from '@/utils/listening-behavior';
 import { MicVAD } from '@ricky0123/vad-web';
 import { useInterrupt } from '@/components/canvas/live2d';
 import { audioTaskQueue } from '@/utils/task-queue';
@@ -149,10 +150,13 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
   const setAiStateRef = useRef(setAiState);
 
   const isProcessingRef = useRef(false);
+  const speechThreshold = useRef(settings.positiveSpeechThreshold);
+  speechThreshold.current = settings.positiveSpeechThreshold;
 
   // Update refs when dependencies change
   useEffect(() => {
     aiStateRef.current = aiState;
+    if (aiState !== 'listening' && aiState !== 'thinking-speaking') listeningBehavior.clear();
   }, [aiState]);
 
   useEffect(() => {
@@ -212,6 +216,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
       console.log('Interrupting AI speech due to user speaking');
       interruptRef.current();
     }
+    listeningBehavior.start(performance.now());
     // Now change to listening state
     setAiStateRef.current('listening');
   }, []);
@@ -220,6 +225,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
    * Handle frame processing event
    */
   const handleFrameProcessed = useCallback((probs: { isSpeech: number }) => {
+    listeningBehavior.frame(probs.isSpeech, speechThreshold.current / 100, performance.now());
     if (probs.isSpeech > previousTriggeredProbabilityRef.current) {
       setPreviousTriggeredProbability(probs.isSpeech);
     }
@@ -230,18 +236,19 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
    */
   const handleSpeechEnd = useCallback((audio: Float32Array) => {
     if (!isProcessingRef.current) return;
+    isProcessingRef.current = false;
+    listeningBehavior.end(performance.now());
     console.log('Speech ended');
     audioTaskQueue.clearQueue();
 
     if (autoStopMicRef.current) {
-      stopMic();
+      stopCapture();
     } else {
       console.log('Auto stop mic is OFF, keeping mic active');
     }
 
     setPreviousTriggeredProbability(0);
     sendAudioPartitionRef.current(audio);
-    isProcessingRef.current = false;
     setAiStateRef.current("thinking-speaking");
   }, []);
 
@@ -321,7 +328,8 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
   /**
    * Stop microphone and VAD processing
    */
-  const stopMic = useCallback(() => {
+  const stopCapture = useCallback(() => {
+    isProcessingRef.current = false;
     console.log('Stopping VAD');
     if (vadRef.current) {
       vadRef.current.pause();
@@ -333,7 +341,16 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
       console.log('VAD instance not found');
     }
     setMicOn(false);
-    isProcessingRef.current = false;
+  }, []);
+
+  const stopMic = useCallback(() => {
+    listeningBehavior.clear();
+    stopCapture();
+  }, [stopCapture]);
+
+  useEffect(() => () => {
+    listeningBehavior.clear();
+    vadRef.current?.destroy();
   }, []);
 
   /**

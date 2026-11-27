@@ -6,6 +6,8 @@ const createConfig = async (outDir: string) => ({
   plugins: [
     (await import('vite-plugin-static-copy')).viteStaticCopy({
       targets: [
+        { src: normalizePath(path.resolve(__dirname, 'node_modules/@mediapipe/tasks-vision/vision_bundle.mjs')), dest: './libs/visual/' },
+        { src: normalizePath(path.resolve(__dirname, 'node_modules/@mediapipe/tasks-vision/wasm/*')), dest: './libs/visual/' },
         {
           src: normalizePath(path.resolve(__dirname, 'node_modules/@ricky0123/vad-web/dist/vad.worklet.bundle.min.js')),
           dest: './libs/',

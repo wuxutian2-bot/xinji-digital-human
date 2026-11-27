@@ -11,7 +11,7 @@ from .conversation_utils import (
     create_batch_input,
     process_agent_output,
     send_conversation_start_signals,
-    process_user_input,
+    transcribe_user_turn,
     finalize_conversation_turn,
     cleanup_conversation,
     send_conversation_end_signal,
@@ -158,7 +158,7 @@ async def process_single_conversation(
         logger.info(f"New Conversation Chain {session_emoji} started!")
 
         # Process user input
-        input_text = await process_user_input(
+        input_text, acoustic = await transcribe_user_turn(
             user_input, context.asr_engine, websocket_send
         )
 
@@ -169,6 +169,8 @@ async def process_single_conversation(
             from_name=context.character_config.human_name,
             metadata=metadata,
         )
+
+        batch_input.acoustic = acoustic
 
         # Store user message (check if we should skip storing to history)
         skip_history = (

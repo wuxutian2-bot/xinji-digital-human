@@ -17,7 +17,16 @@ export type AgentRole =
   | "intent"
   | "feedback"
   | "history"
+  | "actor"
+  | "reviewer"
   | "decision_model";
+export const supportActions = {
+  empathize: "共情倾听",
+  clarify: "澄清理解",
+  follow_up: "温和追问",
+  small_step: "引导一个小步骤",
+  ground: "确认感受与稳定支持",
+};
 export interface AgentProposal {
   role: AgentRole;
   suggested_strategy: string | null;
@@ -33,7 +42,7 @@ export type Dimension = keyof typeof dimensions;
 export const sources = {
   system_estimate: "系统估计",
   user_report: "我的记录",
-  user_correction: "我的修改",
+  user_correction: "我的纠正",
 };
 export type Source = keyof typeof sources;
 export interface Metric {
@@ -58,6 +67,24 @@ export interface Metric {
 }
 export interface Trend {
   version?: "daily_v2" | "daily_v3";
+  method?: "weighted" | "kalman";
+  fusion?: {
+    dimensions: Record<
+      Dimension,
+      {
+        status: "usable" | "insufficient" | "stale";
+        mean: number | null;
+        age_days: number | null;
+        observed_days: number;
+        interval80: [number, number] | null;
+        alert_started_at: string | null;
+        daily: Record<
+          string,
+          { mean: number; observed: boolean; interval80: [number, number] }
+        >;
+      }
+    >;
+  };
   as_of: string;
   settings: { timezone: string };
   previous_window: { start: string };
@@ -85,6 +112,13 @@ export interface Turn {
   support_mode: Mode;
   feedback: Feedback;
   history_invalidated: boolean;
+  acoustic?: {
+    emotion: string | null;
+    event: string | null;
+    longest_pause_s: number | null;
+    chinese_chars_per_s: number | null;
+    rate_ratio: number | null;
+  };
   state_estimate?: {
     risk_level: string;
     estimator_source: string;
@@ -113,6 +147,16 @@ export interface Turn {
     output_safety_override: boolean;
     output_policy_override: boolean;
     late_output_flag?: boolean;
+    support_policy?: {
+      action: keyof typeof supportActions;
+      rated_turns: number;
+      review: "accepted" | "revised";
+      review_reason?:
+        | "align_plan"
+        | "advice_not_requested"
+        | "ease_questioning"
+        | null;
+    };
     coordination: {
       proposed_strategy: string;
       final_strategy?: string;
@@ -136,13 +180,52 @@ export interface Turn {
     } | null;
   }[];
 }
+export const actionMethods = {
+  task_split: "拆分任务",
+  breathing: "正念呼吸",
+  short_break: "短暂休息",
+  other: "其他做法",
+};
+export type ActionMethod = keyof typeof actionMethods;
+export interface ActionPlan {
+  method: ActionMethod;
+  scene: ExperienceScene;
+  dimension: Dimension;
+}
+export interface ActionTracking extends ActionPlan {
+  started_at: string;
+  reviewed_at?: string;
+  after_id?: string;
+  before: number | null;
+  after: number | null;
+}
 export interface ActionItem {
+  plan?: ActionPlan;
+  tracking?: ActionTracking;
+  synthetic?: boolean;
+  ended_at?: string;
   id: string;
   text: string;
-  turn_id: string;
+  turn_id: string | null;
+  experience_id?: string;
   created_at: string;
   status: "pending" | "completed" | "skipped";
   feedback: Feedback;
+}
+export const experienceScenes = {
+  speaking: "发言与表达",
+  study: "学习与任务",
+  relationships: "人际相处",
+  daily: "日常作息",
+  general: "仅自己翻看",
+};
+export type ExperienceScene = keyof typeof experienceScenes;
+export interface PersonalExperience {
+  id: string;
+  text: string;
+  scene: ExperienceScene;
+  created_at: string;
+  updated_at: string;
 }
 export interface Profile {
   label: string;
@@ -166,9 +249,17 @@ export const roleLabels: Record<AgentRole, string> = {
   intent: "意图",
   feedback: "反馈",
   history: "历史",
+  actor: "个性化策略",
+  reviewer: "共情与策略审查",
   decision_model: "决策提议",
 };
 export const reasonLabels: Record<string, string> = {
+  voice_check_in: "本轮自述与声音线索提示可以温和确认",
+  learned_preference: "根据本档案的历史反馈调整了策略",
+  plan_revised: "已按本轮诉求修订回应计划",
+  align_plan: "已对齐主要策略与具体回应方式",
+  advice_not_requested: "未获得给建议的许可，先倾听",
+  ease_questioning: "刚刚已经问过，先回应当前感受",
   safety_priority: "安全优先",
   input_safety_clear: "未触发即时风险升级",
   input_boundary_response: "采用固定边界回复",
@@ -225,6 +316,7 @@ export function responseExplanation(turn?: Turn): string {
     listen_requested: "你想先倾诉，所以我先听你说。",
     advice_requested: "你希望得到具体建议，所以我陪你想一个可以开始的小步骤。",
     clarification_requested: "你希望先理清问题，所以我陪你梳理。",
+    voice_check_in: "我听到你说自己还好，也参考了这句话里的声音线索，所以把要不要继续聊的选择留给你。",
     negative_feedback: "你表示前面的回应没有帮助，所以我先重新理解你的需要。",
     protocol_control_ignored:
       "我先关注你希望获得的支持，并遵循本轮的安全边界。",
@@ -239,6 +331,10 @@ export function responseExplanation(turn?: Turn): string {
     return turn.final_strategy === "crisis_support"
       ? "这次的话语触发了安全支持，我先回应眼前的安全需要。"
       : "这次涉及安全边界，我先给出相应支持。";
+  if (c?.winner_role === "actor" && turn.trace.support_policy)
+    return `参考你在这个档案中给过的反馈，我这次选择了${supportActions[turn.trace.support_policy.action]}。`;
+  if (c?.winner_role === "reviewer" && turn.trace.support_policy)
+    return `生成前复核了你的诉求，调整后的回应方式是${supportActions[turn.trace.support_policy.action]}。`;
   if (code) return explanations[code];
   if (c?.winner_role === "history")
     return turn.history_invalidated

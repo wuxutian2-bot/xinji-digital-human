@@ -19,6 +19,7 @@ from ..mental_health.safety_guard import RuleBasedSafetyGuard
 from ..mental_health.state_estimator import KeywordStateEstimator
 from ..mental_health.context_safety import ContextSafetyGuard
 from ..mental_health.llm_estimator import LLMStateIntentEstimator
+from ..mental_health.onnx_estimator import OnnxStateIntentEstimator
 from ..mental_health.llm_safety import LayeredSafetyGuard, LLMSafetyJudge
 from ..mental_health.context_state import ContextStateEstimator
 from .agents.agent_interface import AgentInterface
@@ -112,6 +113,13 @@ class AgentFactory:
                     model=connection["model"],
                     llm_api_key=connection["llm_api_key"],
                     timeout=settings.get("estimator_timeout", 6.0),
+                )
+            elif settings.get("estimator") == "onnx":
+                estimator = OnnxStateIntentEstimator(
+                    model_dir=settings.get(
+                        "estimator_model_dir", "models/state_intent_onnx"
+                    ),
+                    quantized=settings.get("estimator_quantized", False),
                 )
             safety_guard = (
                 ContextSafetyGuard()

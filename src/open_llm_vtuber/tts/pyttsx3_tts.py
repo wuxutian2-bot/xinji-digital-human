@@ -1,65 +1,109 @@
-import os
-import sys
-import threading
+"""Offline speech with a bounded, isolated process per utterance."""
 
-import pyttsx3
-from loguru import logger
+import asyncio
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from uuid import uuid4
 
 from .tts_interface import TTSInterface
 
-current_dir = os.path.dirname(os.path.abspath(__file__))
-sys.path.append(current_dir)
 
-
-# using https://github.com/thevickypedia/py3-tts because pyttsx3 is unmaintained and not working
+# Initialize and run COM on the same thread. A stuck driver can be killed
+# without occupying the shared executor used by psychological memory.
+WORKER = """
+import json, sys
+import pyttsx3
+request = json.loads(sys.stdin.buffer.read().decode('utf-8'))
+engine = pyttsx3.init()
+if request['voice_name']:
+    for voice in engine.getProperty('voices'):
+        if request['voice_name'].casefold() in (voice.name + ' ' + voice.id).casefold():
+            engine.setProperty('voice', voice.id)
+            break
+    else:
+        raise RuntimeError('Requested offline voice is not installed')
+engine.save_to_file(request['text'], request['path'])
+engine.runAndWait()
+engine.stop()
+"""
 
 
 class TTSEngine(TTSInterface):
-    def __init__(self):
-        self.engine = pyttsx3.init()
-        self.temp_audio_file = "temp"
-        self.file_extension = "aiff"
-        self.new_audio_dir = "cache"
-        self.lock = threading.Lock()
+    def __init__(self, *, voice_name=None, timeout=20.0):
+        if not 0 < timeout < float("inf"):
+            raise ValueError("Offline speech timeout must be finite and positive")
+        self.voice_name = voice_name
+        self.timeout = timeout
+        self._gate = asyncio.Semaphore(1)
 
-        if not os.path.exists(self.new_audio_dir):
-            os.makedirs(self.new_audio_dir)
+    def _request(self, text, file_name_no_ext):
+        path = Path(
+            self.generate_cache_file_name(file_name_no_ext or uuid4().hex, "wav")
+        ).resolve()
+        request = json.dumps(
+            {"text": text, "path": str(path), "voice_name": self.voice_name},
+            ensure_ascii=False,
+        ).encode("utf-8")
+        return path, request
 
-    #! This method (pyttsx3) is not thread safe. It will blow if it's called from multiple threads at the same time.
+    @staticmethod
+    def _validate(path):
+        if not path.is_file() or path.stat().st_size <= 44:
+            raise RuntimeError("Offline speech returned no audio")
+        return str(path)
+
+    async def async_generate_audio(self, text, file_name_no_ext=None):
+        path, request = self._request(text, file_name_no_ext)
+        process = None
+        try:
+            async with self._gate:
+                try:
+                    process = await asyncio.create_subprocess_exec(
+                        sys.executable,
+                        "-c",
+                        WORKER,
+                        stdin=asyncio.subprocess.PIPE,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                        creationflags=subprocess.CREATE_NO_WINDOW
+                        if os.name == "nt"
+                        else 0,
+                    )
+                    await asyncio.wait_for(
+                        process.communicate(request), timeout=self.timeout
+                    )
+                    if process.returncode:
+                        raise RuntimeError("Offline speech worker failed")
+                    return self._validate(path)
+                finally:
+                    # Reap the child before releasing the next utterance,
+                    # including when the user interrupts generation.
+                    if process is not None and process.returncode is None:
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
+                        await process.wait()
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+
     def generate_audio(self, text, file_name_no_ext=None):
-        logger.debug(f"Start Generating {file_name_no_ext}")
-        file_name = self.generate_cache_file_name(file_name_no_ext, self.file_extension)
-
-        with self.lock:
-            self.engine.save_to_file(text=text, filename=file_name)
-            self.engine.runAndWait()
-        logger.info(f"Finished Generating {file_name}")
-        return file_name
-
-
-if __name__ == "__main__":
-    TTSEngine = TTSEngine()
-    TTSEngine.generate_audio(
-        "Hello, this is a test. But this is not a test. You are screwed bro. You only live once. YOLO."
-    )
-
-    def worker(engine, text, index):
-        file_name = f"audio_{index}"
-        engine.generate_audio(text, file_name)
-
-    texts = [
-        "Hello, this is a test.",
-        "This is another test.",
-        "Yet another test sentence.",
-        "Testing multithreading.",
-        "Final test sentence.",
-    ]
-
-    threads = []
-    for i, text in enumerate(texts):
-        t = threading.Thread(target=worker, args=(TTSEngine, text, i))
-        threads.append(t)
-        t.start()
-
-    for t in threads:
-        t.join()
+        path, request = self._request(text, file_name_no_ext)
+        try:
+            subprocess.run(
+                [sys.executable, "-c", WORKER],
+                input=request,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=self.timeout,
+                check=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            return self._validate(path)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise

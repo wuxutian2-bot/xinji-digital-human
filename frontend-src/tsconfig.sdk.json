@@ -17,7 +17,8 @@
   "include": [
     "src/renderer/WebSDK/**/*.ts",
     // The model adapter imports this dependency-free application helper.
-    "src/renderer/src/utils/decision-behavior.ts"
+    "src/renderer/src/utils/decision-behavior.ts",
+    "src/renderer/src/utils/listening-behavior.ts"
   ],
   "exclude": ["node_modules"]
 }

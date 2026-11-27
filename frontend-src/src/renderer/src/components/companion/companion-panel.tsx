@@ -1,6 +1,8 @@
-import { TrendChart, TrendSignals } from "./trend-chart";
+import { TrendChart, TrendLegend, TrendSignals } from "./trend-chart";
+import { ActionCheckIn } from "./action-tracking";
 import { DataExport } from "./data-export";
 import { VoiceSettings } from "./voice-settings";
+import { ExperienceLibrary, SaveExperience } from "./personal-experiences";
 import { useEffect, useRef, useState } from "react";
 import { useCompanion } from "./companion-context";
 import { dimensions, sources } from "./types";
@@ -23,17 +25,61 @@ const sourceLabel = (value: string) =>
   {
     keyword_v1: "系统估计",
     context_v2: "系统估计",
-    llm_v1: "模型估计",
+    llm_v1: "系统估计",
     legacy: "来源未知",
   }[value] ||
   value;
 
+type ScoresByDimension = Partial<Record<Dimension, number>>;
+
+function recordedScore(record: StateRecord, dimension: Dimension) {
+  return record.state.observed_dimensions.includes(dimension)
+    ? record.state.emotion[dimension]
+    : null;
+}
+
+function scoreLabel(value: number) {
+  return Number((value * 10).toFixed(1));
+}
+
+function ScoreSlider({
+  dimension,
+  value,
+  onChange,
+  fine = false,
+  autoFocus = false,
+}: {
+  dimension: Dimension;
+  value: number;
+  onChange: (value: number) => void;
+  fine?: boolean;
+  autoFocus?: boolean;
+}) {
+  return (
+    <>
+      <input
+        aria-label={`${dimensions[dimension]}分数`}
+        type="range"
+        min="0"
+        max="10"
+        step={fine ? "0.1" : "1"}
+        value={scoreLabel(value)}
+        autoFocus={autoFocus}
+        onChange={(e) => onChange(Number(e.target.value) / 10)}
+      />
+      <output>{scoreLabel(value)} / 10</output>
+    </>
+  );
+}
+
 function Scores({
   values,
   setValues,
+  record,
 }: {
-  values: Partial<Record<Dimension, number>>;
-  setValues: (v: Partial<Record<Dimension, number>>) => void;
+  values: ScoresByDimension;
+  setValues: (v: ScoresByDimension) => void;
+  record?: StateRecord;
 }) {
   return (
     <div className="xj-scores">
@@ -48,7 +94,9 @@ function Scores({
                 checked={active}
                 onChange={(e) => {
                   const next = { ...values };
-                  if (e.target.checked) next[dim] = 0.5;
+                  if (e.target.checked)
+                    next[dim] =
+                      (record ? recordedScore(record, dim) : null) ?? 0.5;
                   else delete next[dim];
                   setValues(next);
                 }}
@@ -56,20 +104,12 @@ function Scores({
               {label}
             </label>
             {active ? (
-              <>
-                <input
-                  aria-label={`${label}分数`}
-                  type="range"
-                  min="0"
-                  max="10"
-                  step="1"
-                  value={(values[dim] ?? 0) * 10}
-                  onChange={(e) =>
-                    setValues({ ...values, [dim]: Number(e.target.value) / 10 })
-                  }
-                />
-                <output>{((values[dim] ?? 0) * 10).toFixed(0)} / 10</output>
-              </>
+              <ScoreSlider
+                dimension={dim}
+                value={values[dim] ?? 0}
+                fine={!!record}
+                onChange={(value) => setValues({ ...values, [dim]: value })}
+              />
             ) : (
               <span className="xj-muted">暂不记录</span>
             )}
@@ -133,17 +173,23 @@ function Overview() {
   );
 }
 
-function Trends() {
-  const { trend, setTab, profile } = useCompanion();
-  const [dimension, setDimension] = useState<Dimension>("stress");
+function Trends({
+  dimension,
+  setDimension,
+}: {
+  dimension: Dimension;
+  setDimension: (dimension: Dimension) => void;
+}) {
+  const { trend, records, actions, setTab, profile } = useCompanion();
+  const trendHeading = useRef<HTMLHeadingElement>(null);
+  const fused = trend?.fusion?.dimensions[dimension];
+  const weighted = trend?.version === "daily_v3" && trend.method !== "kalman";
   const days = trend
     ? calendarDays(trend.previous_window.start, trend.settings.timezone)
     : [];
-  const colors: Record<Source, string> = {
-    system_estimate: "#82918b",
-    user_report: "#236d59",
-    user_correction: "#bd7941",
-  };
+  const recentRecords = records
+    .filter((record) => recordedScore(record, dimension) !== null)
+    .slice(0, 3);
   return (
     <>
       {profile?.synthetic_demo && (
@@ -151,7 +197,9 @@ function Trends() {
       )}
       <section className="xj-card">
         <div className="xj-section-head">
-          <h3>最近两周</h3>
+          <h3 ref={trendHeading} tabIndex={-1}>
+            最近两周
+          </h3>
           <select
             aria-label="趋势维度"
             value={dimension}
@@ -164,19 +212,12 @@ function Trends() {
             ))}
           </select>
         </div>
-        <div className="xj-legend">
-          {Object.entries(sources).map(([key, label]) => (
-            <span key={key}>
-              <i style={{ background: colors[key as Source] }} />
-              {label}
-            </span>
-          ))}
-        </div>
+        <TrendLegend fusion={trend?.method === "kalman"} />
         {!trend ? (
           <p className="xj-muted">连接后显示你的记录。</p>
         ) : (
           <>
-            <TrendChart trend={trend} dimension={dimension} />
+            <TrendChart trend={trend} dimension={dimension} actions={actions} />
             <TrendSignals trend={trend} dimension={dimension} />
             <div className="xj-metrics">
               {Object.entries(sources).map(([key, label]) => {
@@ -210,6 +251,7 @@ function Trends() {
                       {Object.values(sources).map((label) => (
                         <th key={label}>{label}</th>
                       ))}
+                      {fused && <th>融合估计（满分10分）</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -234,6 +276,13 @@ function Trends() {
                             </td>
                           );
                         })}
+                        {fused && (
+                          <td>
+                            {fused.daily[day]
+                              ? `${(fused.daily[day].mean * 10).toFixed(1)} · ${fused.daily[day].observed ? "有直接记录" : "预测"}`
+                              : "暂无估计"}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -243,13 +292,33 @@ function Trends() {
           </>
         )}
       </section>
-      <button className="xj-history-link" onClick={() => setTab("records")}>
-        <span>
-          <strong>查看与修改记录</strong>
-          <small>如果记录不符合你的感受，随时可以调整或删除</small>
-        </span>
-        <span aria-hidden="true">→</span>
-      </button>
+      <section className="xj-card" aria-labelledby="xj-recent-records">
+        <div className="xj-section-head">
+          <h3 id="xj-recent-records">最近的{dimensions[dimension]}记录</h3>
+          {records.length > 0 && (
+            <button
+              className="xj-text-button"
+              onClick={() => setTab("records")}
+            >
+              查看全部记录 →
+            </button>
+          )}
+        </div>
+        {recentRecords.length ? (
+          <div className="xj-recent-records">
+            {recentRecords.map((record) => (
+              <RecordCard
+                key={`${dimension}:${record.id}`}
+                record={record}
+                dimension={dimension}
+                showTrend={() => trendHeading.current?.focus()}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="xj-muted">还没有{dimensions[dimension]}记录。</p>
+        )}
+      </section>
       <section className="xj-card">
         <h3>这一周，慢慢看</h3>
         <p className="xj-muted">
@@ -259,14 +328,12 @@ function Trends() {
           Object.entries(sources).map(([source, label]) => {
             const metric =
               trend.sources[source as Source].dimensions[dimension];
-            const summaryMean =
-              trend.version === "daily_v3"
-                ? (metric.weighted_mean ?? null)
-                : metric.mean;
-            const summaryChange =
-              trend.version === "daily_v3"
-                ? (metric.weighted_change ?? null)
-                : metric.change;
+            const summaryMean = weighted
+              ? (metric.weighted_mean ?? null)
+              : metric.mean;
+            const summaryChange = weighted
+              ? (metric.weighted_change ?? null)
+              : metric.change;
             return (
               <p className="xj-week-note" key={source}>
                 <strong>{label}</strong>
@@ -279,7 +346,7 @@ function Trends() {
                       ? "最近没有新记录，先不判断变化。"
                       : !metric.eligible_for_decision || summaryMean === null
                         ? "再多记录几天，就能更好地回顾。"
-                        : `${trend.version === "daily_v3" ? "按日平滑计算，本周平滑值" : "按每天的平均分计算，本周平均"} ${(summaryMean * 10).toFixed(1)} 分（满分 10 分）。`)}
+                        : `${weighted ? "按日平滑计算，本周平滑值" : "按每天的平均分计算，本周平均"} ${(summaryMean * 10).toFixed(1)} 分（满分 10 分）。`)}
                   {metric.eligible_for_decision &&
                     summaryChange !== null &&
                     `与前一周相比${Math.abs(summaryChange * 10) < 0.05 ? "基本持平。" : `${summaryChange > 0 ? "高" : "低"}了 ${Math.abs(summaryChange * 10).toFixed(1)} 分。`}`}
@@ -295,70 +362,162 @@ function Trends() {
   );
 }
 
-function RecordCard({ record }: { record: StateRecord }) {
-  const { mutate, busy } = useCompanion();
+function RecordCard({
+  record,
+  dimension,
+  showTrend,
+}: {
+  record: StateRecord;
+  dimension?: Dimension;
+  showTrend?: () => void;
+}) {
+  const { mutate, busy, loading, error } = useCompanion();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [values, setValues] = useState<Partial<Record<Dimension, number>>>({});
+  const [values, setValues] = useState<ScoresByDimension>({});
+  const [saved, setSaved] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const restoreEditFocus = useRef(false);
+  const editLabel = dimension ? `纠正${dimensions[dimension]}` : "纠正这条记录";
+  const shownDimensions = dimension
+    ? [dimension]
+    : (Object.keys(dimensions) as Dimension[]);
+
+  useEffect(() => {
+    if (!editing && !busy && restoreEditFocus.current) {
+      restoreEditFocus.current = false;
+      editButton.current?.focus({ preventScroll: true });
+    }
+  }, [busy, editing]);
+
+  function closeEditor() {
+    setEditing(false);
+    setSaveFailed(false);
+  }
+
   return (
-    <article className="xj-card">
-      <div className="xj-section-head">
-        <time>{date(record.state.timestamp)}</time>
-        <span className="xj-tag">
-          {sourceLabel(record.state.estimator_source)}
-        </span>
-      </div>
-      <div className="xj-record-values">
-        {Object.entries(dimensions).map(([key, label]) => {
-          const dim = key as Dimension;
-          const value = record.state.emotion[dim];
-          const observed =
-            record.state.observed_dimensions.includes(dim) && value !== null;
-          return (
-            <span key={key}>
-              {label} <b>{observed ? `${(value * 10).toFixed(1)}/10` : "—"}</b>
-              <small>
-                {observed
-                  ? sourceLabel(
-                      record.state.dimension_sources?.[dim] ||
-                        record.state.estimator_source,
-                    )
-                  : "未记录"}
-              </small>
-            </span>
-          );
-        })}
+    <article className={dimension ? "xj-recent-record" : "xj-card"}>
+      <div className={dimension ? "xj-recent-record-row" : undefined}>
+        <time dateTime={record.state.timestamp}>
+          {date(record.state.timestamp)}
+        </time>
+        <div className="xj-record-values">
+          {shownDimensions.map((dim) => {
+            const value = recordedScore(record, dim);
+            return (
+              <span key={dim}>
+                {!dimension && dimensions[dim]}
+                <b>{value === null ? "—" : `${scoreLabel(value)} / 10`}</b>
+                <small className={value === null ? undefined : "xj-tag"}>
+                  {value === null
+                    ? "未记录"
+                    : sourceLabel(
+                        record.state.dimension_sources?.[dim] ||
+                          record.state.estimator_source,
+                      )}
+                </small>
+              </span>
+            );
+          })}
+        </div>
+        <div className="xj-row">
+          <button
+            ref={editButton}
+            aria-expanded={editing}
+            disabled={busy}
+            onClick={() => {
+              if (editing) {
+                closeEditor();
+                return;
+              }
+              const value = dimension ? recordedScore(record, dimension) : null;
+              setValues(
+                dimension && value !== null ? { [dimension]: value } : {},
+              );
+              setSaved(false);
+              setDeleting(false);
+              setEditing(true);
+            }}
+          >
+            {editing ? "取消纠正" : editLabel}
+          </button>
+          {!dimension && (
+            <button
+              className="xj-danger"
+              disabled={busy}
+              onClick={() => {
+                if (editing) closeEditor();
+                setDeleting(!deleting);
+              }}
+            >
+              删除记录
+            </button>
+          )}
+        </div>
       </div>
       {editing && (
-        <>
-          <p>选择想调整的感受，其他记录会保留。</p>
-          <Scores values={values} setValues={setValues} />
+        <div className="xj-record-editor">
+          {dimension ? (
+            <div className="xj-score">
+              <span>{dimensions[dimension]}</span>
+              <ScoreSlider
+                dimension={dimension}
+                value={values[dimension] ?? 0}
+                onChange={(value) => setValues({ [dimension]: value })}
+                fine
+                autoFocus
+              />
+            </div>
+          ) : (
+            <>
+              <p>选择想纠正的感受。</p>
+              <Scores values={values} setValues={setValues} record={record} />
+            </>
+          )}
           <button
             className="xj-primary"
             disabled={busy || !Object.keys(values).length}
             onClick={async () => {
+              setSaveFailed(false);
               if (
                 await mutate(`/states/${record.id}`, "PATCH", {
                   emotion: values,
                 })
               ) {
-                setEditing(false);
-                setValues({});
+                restoreEditFocus.current = true;
+                setSaved(true);
+                closeEditor();
+              } else {
+                setSaveFailed(true);
               }
             }}
           >
-            保存修改
+            保存纠正
           </button>
-        </>
+          {saveFailed && (
+            <p className="xj-save-error" role="alert">
+              纠正未保存。所选分数还在，可以重试。
+            </p>
+          )}
+        </div>
       )}
-      <div className="xj-row">
-        <button onClick={() => setEditing(!editing)}>
-          {editing ? "取消修改" : "修改这条记录"}
-        </button>
-        <button className="xj-danger" onClick={() => setDeleting(!deleting)}>
-          删除记录
-        </button>
-      </div>
+      {saved && (
+        <div className="xj-correction-result">
+          <span role="status">
+            {loading
+              ? "纠正已保存，正在更新趋势。"
+              : error
+                ? "纠正已保存，暂时无法更新趋势。"
+                : "纠正已保存，趋势已更新。"}
+          </span>
+          {showTrend && !error && !loading && (
+            <button className="xj-text-button" onClick={showTrend}>
+              回到趋势图 ↑
+            </button>
+          )}
+        </div>
+      )}
       {deleting && (
         <div className="xj-confirm">
           <p>确定删除这条感受记录吗？变化图会随之更新，聊天内容会保留。</p>
@@ -380,6 +539,7 @@ function Actions() {
   const { actions, mutate, busy } = useCompanion();
   return (
     <>
+      <ExperienceLibrary />
       <p className="xj-muted">
         一次只保留一个待尝试的小步骤。你可以完成它，也可以跳过；不需要解释。
       </p>
@@ -399,6 +559,7 @@ function Actions() {
           </span>
           <h3>{action.text}</h3>
           <p className="xj-muted">{date(action.created_at)}</p>
+          <ActionCheckIn action={action} />
           {action.status === "pending" ? (
             <div className="xj-row">
               <button
@@ -444,6 +605,9 @@ function Actions() {
                 ))}
               </div>
             )
+          )}
+          {action.status === "completed" && (
+            <SaveExperience actionId={action.id} />
           )}
         </article>
       ))}
@@ -520,7 +684,7 @@ function Trial() {
         你可以跳过不想回答的问题，也可以随时离开。心迹陪你整理日常感受，不做诊断。
       </p>
       <p>
-        感受记录、保存的小步骤和操作记录留在当前电脑。
+        感受记录、小步骤、自己写下的应对经验和操作记录留在当前电脑。
         {profile?.synthetic_demo
           ? "现在是示例体验：预置历史为虚构，回复使用固定内容，不调用对话模型或语音服务。"
           : "若使用在线对话或语音服务，相关文字或音频会发送给对应服务商；体验前可以向组织者了解具体配置。"}
@@ -588,6 +752,7 @@ function Trial() {
 
 export function CompanionPanel() {
   const c = useCompanion();
+  const [dimension, setDimension] = useState<Dimension>("stress");
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLElement>(null);
   const replay = c.tab === "replay";
@@ -704,7 +869,9 @@ export function CompanionPanel() {
           ) : (
             <>
               {c.tab === "overview" && <Overview />}
-              {c.tab === "trend" && <Trends />}
+              {c.tab === "trend" && (
+                <Trends dimension={dimension} setDimension={setDimension} />
+              )}
               {c.tab === "records" && (
                 <>
                   {c.profile?.synthetic_demo && (

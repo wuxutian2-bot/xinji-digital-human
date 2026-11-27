@@ -1,8 +1,6 @@
 /* eslint-disable no-shadow */
-// import { StrictMode } from 'react';
 import { Box, Flex, ChakraProvider, defaultSystem } from "@chakra-ui/react";
 import { useState, useEffect, useRef } from "react";
-// import Canvas from './components/canvas/canvas'; // Likely unused now
 import Sidebar from "./components/sidebar/sidebar";
 import Footer from "./components/footer/footer";
 import { AiStateProvider } from "./context/ai-state-context";
@@ -29,10 +27,70 @@ import Background from "./components/canvas/background";
 import WebSocketStatus from "./components/canvas/ws-status";
 import Subtitle from "./components/canvas/subtitle";
 import { ModeProvider, useMode } from "./context/mode-context";
-import { CompanionProvider } from './components/companion/companion-context';
-import { CompanionPanel } from './components/companion/companion-panel';
-import { CrisisSupport } from './components/companion/crisis-card';
-import { CrisisProvider } from './components/companion/crisis-context';
+import { CompanionProvider, useCompanion } from "./components/companion/companion-context";
+import { CompanionPanel } from "./components/companion/companion-panel";
+import { CrisisSupport } from "./components/companion/crisis-card";
+import { CrisisProvider } from "./components/companion/crisis-context";
+
+function StageModeBadge(): JSX.Element {
+  const { mode, profile } = useCompanion();
+  const modeMap: Record<string, { label: string; tone: string; sticker: string }> = {
+    listen: {
+      label: "支持性倾听 · Calm",
+      tone: "先不给建议 · 专注倾听你的感受",
+      sticker: "/ppt-assets/chibi-wink.png",
+    },
+    clarify: {
+      label: "反映与澄清 · Warm",
+      tone: "结合跨日记忆 · 温和梳理脉络",
+      sticker: "/ppt-assets/chibi-book.png",
+    },
+    solve: {
+      label: "共同解决问题 · Warm",
+      tone: "拆解小步骤 · 自主确认下一步",
+      sticker: "/ppt-assets/chibi-checklist.png",
+    },
+  };
+  const current = (mode && modeMap[mode]) || {
+    label: "六角色协同仲裁 · 自适应回应",
+    tone: "State · Intent · History · Safety",
+    sticker: "/ppt-assets/crystal-ball.png",
+  };
+  return (
+    <Box
+      display={{ base: "none", lg: "inline-flex" }}
+      alignItems="center"
+      gap="9px"
+      px="14px"
+      py="6px"
+      bg="linear-gradient(135deg, rgba(14, 42, 82, 0.84) 0%, rgba(9, 27, 56, 0.88) 100%)"
+      backdropFilter="blur(14px)"
+      border="1px solid rgba(72, 224, 240, 0.48)"
+      boxShadow="0 8px 24px rgba(4, 14, 32, 0.4)"
+      color="#F0F8FF"
+      fontSize="12.5px"
+      letterSpacing="0.02em"
+      userSelect="none"
+      style={{
+        clipPath:
+          "polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)",
+      }}
+    >
+      <img
+        src={current.sticker}
+        alt=""
+        aria-hidden="true"
+        style={{ width: "22px", height: "22px", objectFit: "contain" }}
+      />
+      <Box as="span" fontWeight="700" color="#45F0F8">
+        {current.label}
+      </Box>
+      <Box as="span" color="#B5D6F6" fontSize="11.5px">
+        | {profile?.synthetic_demo ? "合成演示档案" : current.tone}
+      </Box>
+    </Box>
+  );
+}
 
 function AppContent(): JSX.Element {
   const [showSidebar, setShowSidebar] = useState(() => window.innerWidth >= 768);
@@ -51,56 +109,50 @@ function AppContent(): JSX.Element {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-    
-  document.documentElement.style.overflow = 'hidden';
-  document.body.style.overflow = 'hidden';
-  document.documentElement.style.height = '100%';
-  document.body.style.height = '100%';
-  document.documentElement.style.position = 'fixed';
-  document.body.style.position = 'fixed';
-  document.documentElement.style.width = '100%';
-  document.body.style.width = '100%';
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.overflow = "hidden";
+  document.documentElement.style.height = "100%";
+  document.body.style.height = "100%";
+  document.documentElement.style.position = "fixed";
+  document.body.style.position = "fixed";
+  document.documentElement.style.width = "100%";
+  document.body.style.width = "100%";
 
-  // Define base style properties shared across modes/breakpoints
   const live2dBaseStyle = {
     position: "absolute" as const,
     overflow: "hidden",
-    transition: "all 0.3s ease-in-out", // Optional transition
+    transition: "all 0.3s ease-in-out",
     pointerEvents: "auto" as const,
   };
 
-  // Define styles specifically for the "window" mode, using responsive syntax
   const getResponsiveLive2DWindowStyle = (sidebarVisible: boolean) => ({
     ...live2dBaseStyle,
     top: isElectron ? "30px" : "0px",
     height: `calc(100% - ${isElectron ? "30px" : "0px"})`,
-    zIndex: 5, // Ensure it's layered correctly below UI but above background
+    zIndex: 5,
     left: {
-      base: "0px", // Column layout (base): Start from left edge
-      md: sidebarVisible ? "440px" : "24px", // Row layout (md+): Offset by sidebar width
+      base: "0px",
+      md: sidebarVisible ? "450px" : "24px",
     },
     width: {
-      base: "100%", // Column layout (base): Full width
-      md: `calc(100% - ${sidebarVisible ? "440px" : "24px"})`, // Row layout (md+): Adjust width based on sidebar
+      base: "100%",
+      md: `calc(100% - ${sidebarVisible ? "450px" : "24px"})`,
     },
   });
 
-  // Define styles specifically for the "pet" mode
   const live2dPetStyle = {
     ...live2dBaseStyle,
-    top: 0, // Override position for pet mode
+    top: 0,
     left: 0,
-    width: "100vw", // Full viewport
+    width: "100vw",
     height: "100vh",
-    zIndex: 15, // Higher zIndex for pet mode overlay
+    zIndex: 15,
   };
 
   return (
     <>
       <Box
         ref={live2dContainerRef}
-        // Apply styles conditionally based on mode
-        // Use the function to get dynamic responsive styles for window mode
         {...(mode === "window"
           ? getResponsiveLive2DWindowStyle(showSidebar)
           : live2dPetStyle)}
@@ -108,11 +160,9 @@ function AppContent(): JSX.Element {
         <Live2D />
       </Box>
 
-      {/* Conditional Rendering of Window UI */}
       {mode === "window" && (
         <>
           {isElectron && <TitleBar />}
-          {/* Apply styles by spreading */}
           <Flex {...layoutStyles.appContainer}>
             <Box
               {...layoutStyles.sidebar}
@@ -125,16 +175,31 @@ function AppContent(): JSX.Element {
             </Box>
             <Box {...layoutStyles.mainContent}>
               <Background />
-              <Box position="absolute" top="20px" left="20px" zIndex={10}>
-                <WebSocketStatus />
+              <Box
+                position="absolute"
+                top="18px"
+                left="22px"
+                right="22px"
+                zIndex={10}
+                display="flex"
+                alignItems="center"
+                justifyContent="space-between"
+                pointerEvents="none"
+              >
+                <Box pointerEvents="auto">
+                  <WebSocketStatus />
+                </Box>
+                <Box pointerEvents="auto">
+                  <StageModeBadge />
+                </Box>
               </Box>
               <Box
                 position="absolute"
-                bottom={isFooterCollapsed ? "39px" : "181px"}
+                bottom={isFooterCollapsed ? "38px" : "174px"}
                 left="50%"
                 transform="translateX(-50%)"
                 zIndex={10}
-                width="60%"
+                width={{ base: "88%", md: "68%" }}
               >
                 <Subtitle />
               </Box>
@@ -153,7 +218,6 @@ function AppContent(): JSX.Element {
         </>
       )}
 
-      {/* Conditional Rendering of Pet Mode UI */}
       {mode === "pet" && <InputSubtitle />}
     </>
   );
@@ -162,7 +226,6 @@ function AppContent(): JSX.Element {
 function App(): JSX.Element {
   return (
     <ChakraProvider value={defaultSystem}>
-      {/* ModeProvider needs to wrap AppContent to provide mode to getGlobalStyles */}
       <ModeProvider>
         <AppWithGlobalStyles />
       </ModeProvider>
@@ -170,7 +233,6 @@ function App(): JSX.Element {
   );
 }
 
-// New component to access mode for global styles
 function AppWithGlobalStyles(): JSX.Element {
   return (
     <>

@@ -1,6 +1,6 @@
 /* eslint-disable react/require-default-props */
 import { Box, Button } from "@chakra-ui/react";
-import { FiSettings, FiClock, FiPlus, FiChevronLeft } from "react-icons/fi";
+import { FiSettings, FiChevronLeft } from "react-icons/fi";
 import { sidebarStyles } from "./sidebar-styles";
 import SettingUI from "./setting/setting-ui";
 import ChatHistoryPanel from "./chat-history-panel";
@@ -28,20 +28,45 @@ function Sidebar({ isCollapsed = false, onToggle }: SidebarProps): JSX.Element {
       </Button>
       {!isCollapsed && !settingsOpen && (
         <Box {...sidebarStyles.sidebar.content}>
-          <div className="xj xj-chat-tools">
-            <HistoryDrawer>
-              <button aria-label="聊天记录">
-                <FiClock />
-                <span>聊天记录</span>
+          <div className="xj xj-brand-bar">
+            <div className="xj-brand-identity">
+              <span className="xj-brand-mark" aria-hidden="true">
+                <img src="/ppt-assets/witch-hat.png" alt="" />
+              </span>
+              <div className="xj-brand-titles">
+                <strong>心迹 · XINJI</strong>
+                <small>长期心理状态建模与多智能体数字人</small>
+              </div>
+              <img
+                className="xj-brand-floating-sticker"
+                src="/ppt-assets/chat-bubbles.png"
+                alt=""
+                aria-hidden="true"
+              />
+            </div>
+            <div className="xj-chat-tools">
+              <HistoryDrawer>
+                <button aria-label="聊天记录" title="查看历史对话">
+                  <img src="/ppt-assets/scroll.png" alt="" aria-hidden="true" />
+                  <span>历史会话</span>
+                </button>
+              </HistoryDrawer>
+              <button
+                aria-label="新建聊天"
+                title="开启新的倾诉对话"
+                onClick={createNewHistory}
+              >
+                <img src="/ppt-assets/magic-wand.png" alt="" aria-hidden="true" />
+                <span>新对话</span>
               </button>
-            </HistoryDrawer>
-            <button aria-label="新建聊天" onClick={createNewHistory}>
-              <FiPlus />
-              <span>新聊天</span>
-            </button>
-            <button aria-label="设置" title="设置" onClick={onSettingsOpen}>
-              <FiSettings />
-            </button>
+              <button
+                aria-label="设置"
+                title="系统与模型设置"
+                onClick={onSettingsOpen}
+              >
+                <FiSettings />
+              </button>
+            </div>
           </div>
           <CompanionEntry />
           <ChatHistoryPanel />

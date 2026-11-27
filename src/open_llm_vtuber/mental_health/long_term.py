@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .schemas import PsychologicalState
+from .kalman_trend import FusionHistory, KalmanSettings, KalmanTrend, filter_history
 
 
 class StateTrend(BaseModel):
@@ -73,6 +74,8 @@ SOURCES = ("system_estimate", "user_report", "user_correction")
 
 class DailyV3Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+    method: Literal["weighted", "kalman"] = "weighted"
+    kalman: KalmanSettings = Field(default_factory=KalmanSettings)
     half_life_days: float = Field(3.0, ge=0.1, le=365, allow_inf_nan=False)
     bootstrap_samples: int = Field(1000, ge=200, le=5000)
     cusum_k: float = Field(0.03, ge=0, le=1, allow_inf_nan=False)
@@ -165,7 +168,9 @@ class DailySourceV3(DailySource):
 
 class DailyStateTrendV3(DailyStateTrend):
     version: Literal["daily_v3"] = "daily_v3"
-    primary_source: Literal["per_dimension"] = "per_dimension"
+    primary_source: Literal["per_dimension", "fusion"] = "per_dimension"
+    method: Literal["weighted", "kalman"] = "weighted"
+    fusion: KalmanTrend | None = Field(None, exclude_if=lambda v: v is None)
     sources: dict[str, DailySourceV3] = Field(default_factory=dict)
     preferred_sources: dict[str, str | None] = Field(default_factory=dict)
     source_disagreement: dict[str, list[str]] = Field(default_factory=dict)
@@ -176,6 +181,7 @@ def observation_source(state: PsychologicalState) -> str:
         "keyword_v1": "system_estimate",
         "context_v2": "system_estimate",
         "llm_v1": "system_estimate",
+        "onnx_v1": "system_estimate",
         "user_report": "user_report",
         "user_correction": "user_correction",
     }.get(state.estimator_source, "unknown")
@@ -185,6 +191,9 @@ def summarize_daily_trend(
     states: Iterable[PsychologicalState],
     now: datetime | None = None,
     settings: TrendSettings | None = None,
+    *,
+    fusion_history: FusionHistory | None = None,
+    history_days: int = 14,
 ) -> DailyStateTrend:
     settings = settings or TrendSettings(version="daily_v2")
     now = now or datetime.now(timezone.utc)
@@ -195,6 +204,11 @@ def summarize_daily_trend(
     zone = ZoneInfo(settings.timezone)
     today = now.astimezone(zone).date()
     start_day, previous_day = today - timedelta(days=6), today - timedelta(days=13)
+    history_start = (
+        today - timedelta(days=history_days - 1)
+        if fusion_history is not None
+        else previous_day
+    )
     result = DailyStateTrend(
         settings=settings,
         as_of=now,
@@ -248,7 +262,7 @@ def summarize_daily_trend(
             key = origin, dim
             if key not in last or stamp > last[key]:
                 last[key] = stamp
-            if day >= previous_day:
+            if day >= history_start:
                 values[key][day].add((stamp, getattr(state.emotion, dim)))
         if day >= start_day and topic_source in SOURCES:
             for topic in set(state.topics):
@@ -261,14 +275,21 @@ def summarize_daily_trend(
         source_result = DailySource()
         for dim in DIMENSIONS:
             raw = {
-                day: average([score for _, score in items])
+                day: average([score for _, score in sorted(items)])
                 for day, items in values[source, dim].items()
             }
+            if fusion_history is not None:
+                for day, value in raw.items():
+                    fusion_history.setdefault(day, {}).setdefault(dim, {})[source] = (
+                        value
+                    )
             current = {
                 str(day): mean for day, mean in sorted(raw.items()) if day >= start_day
             }
             previous = {
-                str(day): mean for day, mean in sorted(raw.items()) if day < start_day
+                str(day): mean
+                for day, mean in sorted(raw.items())
+                if previous_day <= day < start_day
             }
             mean, prior = (
                 average(list(current.values())),
@@ -396,11 +417,14 @@ def summarize_daily_trend_v3(
     if settings.version != "daily_v3":
         raise ValueError("daily_v3 settings required")
     options = settings.daily_v3 or DailyV3Settings()
+    history = {} if options.method == "kalman" else None
     # Keep the frozen v2 aggregator's date, provenance, duplicate and stale rules.
     base = summarize_daily_trend(
         states,
         now,
         settings.model_copy(update={"version": "daily_v2", "daily_v3": None}),
+        fusion_history=history,
+        history_days=options.kalman.history_days,
     )
     result = DailyStateTrendV3.model_validate(
         {
@@ -411,6 +435,36 @@ def summarize_daily_trend_v3(
         }
     )
     today = result.as_of.astimezone(ZoneInfo(settings.timezone)).date()
+    if history is not None:
+        result.method = "kalman"
+        result.primary_source = "fusion"
+        result.fusion = filter_history(
+            history,
+            today,
+            DIMENSIONS,
+            options.kalman,
+            settings.min_observed_days,
+            settings.stale_after_days,
+            options.cusum_min_run_days,
+        )
+        for dim, metric in result.fusion.dimensions.items():
+            if metric.age_days is None:
+                ages = [
+                    source.dimensions[dim].age_days
+                    for source in result.sources.values()
+                ]
+                metric.age_days = min(
+                    (age for age in ages if age is not None), default=None
+                )
+                if (
+                    metric.age_days is not None
+                    and metric.age_days > settings.stale_after_days
+                ):
+                    metric.status = "stale"
+            result.means[dim] = metric.mean
+            result.changes[dim] = metric.change
+        result.insufficient_data = all(value is None for value in result.means.values())
+        return result
     for source in result.sources.values():
         for metric in source.dimensions.values():
             metric.weighted_mean, metric.interval80 = weighted_daily_summary(
@@ -525,6 +579,30 @@ def trend_v3_for_model(trend: dict) -> dict:
     if "decision_dimensions" in trend:
         return trend
     result = trend_for_model({**trend, "version": "daily_v2"})
+    if trend.get("method") == "kalman":
+        decisions = {}
+        for dim, metric in trend["fusion"]["dimensions"].items():
+            decisions[dim] = {
+                key: metric[key]
+                for key in (
+                    "status",
+                    "mean",
+                    "change",
+                    "interval80",
+                    "observed_days",
+                    "age_days",
+                    "alert",
+                    "alert_started_at",
+                )
+            }
+            decisions[dim]["source"] = "fusion"
+        result.update(
+            version="daily_v3",
+            method="kalman",
+            sources={"fusion": decisions},
+            decision_dimensions=decisions,
+        )
+        return result
     result.update(
         version="daily_v3",
         preferred_sources=trend["preferred_sources"],

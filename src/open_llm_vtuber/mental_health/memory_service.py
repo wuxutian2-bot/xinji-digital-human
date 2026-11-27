@@ -121,8 +121,13 @@ def format_memory_context(
         "Use this context only to provide supportive, non-diagnostic dialogue."
     )
     if trend is not None:
+        history_rule = (
+            "use the supplied fusion estimate; prediction-only days add no direct evidence"
+            if getattr(trend, "method", None) == "kalman"
+            else "sources must not be pooled"
+        )
         lines.append(
-            "Time-window summary (null means unknown, not healthy; sources must not be pooled; "
+            f"Time-window summary (null means unknown, not healthy; {history_rule}; "
             "only usable history may inform a historical strategy, current Safety takes precedence): "
             + json.dumps(
                 trend_for_model(trend.model_dump(mode="json")), ensure_ascii=False

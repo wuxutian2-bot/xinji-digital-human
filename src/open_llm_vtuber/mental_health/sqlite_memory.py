@@ -1,7 +1,7 @@
 """User-bound SQLite state storage. Caller supplies a trusted server-side user ID."""
 
 from asyncio import to_thread
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -71,9 +71,11 @@ class SqlitePsychologicalMemoryService:
     async def append(self, scope: str, state: PsychologicalState) -> str:
         return await to_thread(self._append, scope, state)
 
-    def _append(self, scope, state):
+    def _append(self, scope, state, *, connection=None):
         record_id = uuid4().hex
-        with self._connect() as db:
+        with (
+            nullcontext(connection) if connection is not None else self._connect()
+        ) as db:
             db.execute(
                 "INSERT INTO states VALUES (?, ?, ?, ?, ?, NULL)",
                 (
@@ -162,7 +164,7 @@ class SqlitePsychologicalMemoryService:
 
         return await to_thread(read)
 
-    def correct(self, record_id: str, changes: dict) -> bool:
+    def correct(self, record_id: str, changes: dict, *, connection=None) -> bool:
         allowed = {
             "emotion",
             "topics",
@@ -174,8 +176,11 @@ class SqlitePsychologicalMemoryService:
             raise ValueError(
                 "Only emotion, topics, summary, observed_dimensions, interaction_feedback can be corrected"
             )
-        with self._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
+        with (
+            nullcontext(connection) if connection is not None else self._connect()
+        ) as db:
+            if connection is None:
+                db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT payload FROM states WHERE id=? AND user_id=?",
                 (record_id, self.user_id),

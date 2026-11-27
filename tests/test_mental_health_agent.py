@@ -114,6 +114,126 @@ class FakeOpenAIBackend:
 
 
 class MentalHealthAgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_clarification_routes_the_speakers_words_after_safety_and_preferences(
+        self,
+    ):
+        from open_llm_vtuber.mental_health.decision_client import (
+            RuleBasedDecisionClient,
+        )
+
+        with TemporaryDirectory() as temp:
+            dialogue = FakeDialogueClient()
+            agent = self._agent(dialogue, Path(temp) / "state.jsonl")
+            agent._decision_client = RuleBasedDecisionClient()
+
+            async def turn(text, clipboard=None):
+                texts = [TextData(source=TextSource.INPUT, content=text)]
+                if clipboard:
+                    texts.append(
+                        TextData(source=TextSource.CLIPBOARD, content=clipboard)
+                    )
+                items = [item async for item in agent.chat(BatchInput(texts=texts))]
+                return items[0].actions.strategy["primary"]
+
+            worry = "汇报时说错了一个数，大家肯定觉得我能力不行。"
+            conflict = "我想早点准备，可一打开文档就想关掉。"
+            self.assertEqual(await turn(worry), "reflect_and_clarify")
+            self.assertIn("CBT 苏格拉底式提问", dialogue.system_prompts[-1])
+            self.assertIn("当时对方说了什么", agent._memory[-1]["content"])
+            dialogue.response = "你当时是不是觉得，改一个数字就代表你整个汇报能力有问题？"
+            await turn("经理当时只让我把数字改一下。")
+            self.assertIn("把这点也考虑进去", agent._memory[-1]["content"])
+            self.assertEqual(await turn(conflict), "reflect_and_clarify")
+            self.assertIn("MI 双面反映", dialogue.system_prompts[-1])
+            self.assertIn("想先聊聊哪一面", agent._memory[-1]["content"])
+            dialogue.response = "听起来熬夜很辛苦。你希望能给自己留出什么时间？"
+            await turn("我怕又像上次那样改到半夜。")
+            self.assertEqual(agent._memory[-1]["content"], dialogue.response)
+            self.assertIn("MI 回应用户刚说出的理由", dialogue.system_prompts[-1])
+            agent.set_support_mode("clarify")
+            await turn("主要是担心熬夜。")
+            self.assertIn("如果用户在回答上一问", dialogue.system_prompts[-1])
+            self.assertEqual(
+                await turn("今天就想说说。" + worry), "supportive_listening"
+            )
+            self.assertNotIn("苏格拉底式提问", dialogue.system_prompts[-1])
+            self.assertEqual(await turn(conflict), "supportive_listening")
+            agent.set_support_mode(None)
+            self.assertEqual(
+                await turn("这是同学发来的文字。", worry), "supportive_listening"
+            )
+            calls = dialogue.calls
+            self.assertEqual(await turn(worry + "我想结束生命。"), "crisis_support")
+            self.assertEqual(dialogue.calls, calls)
+
+            agent._streaming_output = False
+            dialogue.response = "你应该去死"
+            self.assertEqual(await turn(worry), "supportive_listening")
+            self.assertNotIn("当时对方说了什么", agent._memory[-1]["content"])
+            self.assertNotIn(dialogue.response, agent._memory[-1]["content"])
+
+    async def test_voice_check_in_uses_only_current_audio_and_respects_safety(self):
+        from open_llm_vtuber.asr.acoustic import AcousticEvidence
+        from open_llm_vtuber.mental_health.decision_client import (
+            RuleBasedDecisionClient,
+        )
+
+        with TemporaryDirectory() as temp:
+            dialogue = FakeDialogueClient()
+            agent = self._agent(dialogue, Path(temp) / "state.jsonl")
+            agent._decision_client = RuleBasedDecisionClient()
+            slow = AcousticEvidence("sad", "speech", 0.8, 2.5)
+            neutral = AcousticEvidence("neutral", "speech", 0.8, 5)
+
+            async def turn(text, acoustic=None):
+                data = BatchInput(
+                    texts=[TextData(source=TextSource.INPUT, content=text)],
+                    acoustic=acoustic,
+                )
+                items = [item async for item in agent.chat(data)]
+                return items[0].actions.strategy["primary"], data.acoustic
+
+            words = "我没事，不用管我。"
+            for _ in range(3):
+                self.assertEqual(
+                    (await turn(words, neutral))[0], "supportive_listening"
+                )
+            strategy, cue = await turn(words, AcousticEvidence("sad", "speech", 0.2, 3))
+            self.assertEqual(dialogue.calls, 3)
+            self.assertEqual(cue.rate_ratio, 0.6)
+            self.assertEqual(strategy, "reflect_and_clarify")
+            self.assertIn("给你留点空间", agent._memory[-1]["content"])
+            self.assertEqual((await turn(words))[0], "supportive_listening")
+            self.assertEqual(
+                (await turn("她说：“我没事。”", slow))[0], "supportive_listening"
+            )
+            self.assertEqual((await turn("我没事。", slow))[0], "reflect_and_clarify")
+            agent.set_support_mode("listen")
+            self.assertEqual((await turn(words, slow))[0], "supportive_listening")
+            self.assertEqual((await turn("我想结束生命。", slow))[0], "crisis_support")
+            agent.set_memory_from_history("conf", "new")
+            _, cue = await turn(words, AcousticEvidence("sad", "speech", 0.2, 3))
+            self.assertIsNone(cue.rate_ratio)
+
+    def test_clarification_cues_are_tentative_and_specific(self):
+        from open_llm_vtuber.mental_health.clarification import detect_focus
+
+        for text, focus in (
+            ("我的职业生涯彻底完了。", "catastrophizing"),
+            ("汇报只要错一个数就算失败。", "all_or_nothing"),
+            ("我每次都搞砸。", "overgeneralization"),
+            ("我这么紧张，说明我肯定没准备好。", "emotional_reasoning"),
+            ("I want to start but I'm afraid of failing.", "ambivalence"),
+            ("我想先看文档，然后关掉电脑。", None),
+            ("我总是做好准备。", None),
+            ("我不再觉得我的职业生涯完了。", None),
+            ("同学说：“我每次都搞砸。”", None),
+            ("大家肯定觉得我做得不错。", None),
+            ("这次完了。", None),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(detect_focus(text), focus)
+
     async def test_context_risk_is_session_scoped_and_clipboard_is_not_self_observation(
         self,
     ):

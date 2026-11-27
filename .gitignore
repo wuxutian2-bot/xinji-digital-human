@@ -80,8 +80,10 @@ mcp_servers.json
 .vscode/
 .npm-cache/
 
-# Competition deliverables and scratch work (archived separately)
+# Generated deliverables, local reports and scratch work
 /output/
+/outputs/
+/.learnings/
 /work/
 /frontend-src/work/
 .ruff_cache/

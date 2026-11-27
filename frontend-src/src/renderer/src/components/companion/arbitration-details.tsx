@@ -6,15 +6,37 @@ import {
   roleLabels,
   strategyLabels,
   responseExplanation,
+  supportActions,
   sources,
 } from "./types";
 import type { Turn } from "./types";
+
+const soundLabels: Record<string, string> = {
+  neutral: "中性", sad: "悲伤", happy: "高兴", angry: "愤怒",
+  fearful: "害怕", disgusted: "厌恶", surprised: "惊讶",
+  other: "其他", sing: "歌声", speech_noise: "含噪语音", nospeech: "无语音",
+  speech: "说话", cry: "哭声", laughter: "笑声", breath: "呼吸声",
+  cough: "咳嗽", sneeze: "喷嚏", applause: "掌声", bgm: "背景音乐",
+};
+
+function VoiceEvidence({ acoustic }: { acoustic: NonNullable<Turn["acoustic"]> }) {
+  const label = (tag: string | null) => tag ? soundLabels[tag] || tag : "未识别";
+  return (
+    <small>
+      SenseVoice 情绪标签 · {label(acoustic.emotion)}　声音事件 · {label(acoustic.event)}
+      {acoustic.longest_pause_s != null && `　片段内最长停顿约 ${acoustic.longest_pause_s.toFixed(2)} 秒`}
+      {acoustic.chinese_chars_per_s != null && `　有效语段约 ${acoustic.chinese_chars_per_s.toFixed(1)} 字/秒`}
+      {acoustic.rate_ratio != null && `　为本次对话近期语速的 ${Math.round(acoustic.rate_ratio * 100)}%`}
+    </small>
+  );
+}
 
 export function ResponseReason({ turn }: { turn?: Turn }) {
   return (
     <details className="xj-response-reason">
       <summary>为什么这样回应</summary>
       <p>{responseExplanation(turn)}</p>
+      {turn?.acoustic && <VoiceEvidence acoustic={turn.acoustic} />}
       {turn?.trace.late_output_flag && (
         <p>完整回复检查记录了跨句风险，已发出的文字仍保留在本轮记录中。</p>
       )}
@@ -39,6 +61,7 @@ export function ArbitrationSteps({ turn }: { turn: Turn }) {
       <li>
         <b>输入</b>
         <span>本轮请求已接收</span>
+        {turn.acoustic && <VoiceEvidence acoustic={turn.acoustic} />}
       </li>
       <li>
         <b>安全检查</b>
@@ -116,7 +139,10 @@ export function ArbitrationSteps({ turn }: { turn: Turn }) {
             {Object.entries(turn.history_context.sources).map(
               ([source, metrics]) => (
                 <p key={source}>
-                  {sources[source as keyof typeof sources] || source} ·{" "}
+                  {source === "fusion"
+                    ? "多源融合估计"
+                    : sources[source as keyof typeof sources] || source}{" "}
+                  ·{" "}
                   {Object.entries(metrics)
                     .map(
                       ([dim, metric]) =>
@@ -146,6 +172,18 @@ export function ArbitrationSteps({ turn }: { turn: Turn }) {
         <span>
           {strategyLabels[turn.final_strategy] || turn.final_strategy}
         </span>
+        {turn.trace.support_policy && (
+          <small>
+            生成前审查 · {supportActions[turn.trace.support_policy.action]} ·
+            {turn.trace.support_policy.review === "revised"
+              ? " 已修订计划"
+              : " 计划一致"}
+            {turn.trace.support_policy.review_reason &&
+              ` · ${reasonLabels[turn.trace.support_policy.review_reason]}`}
+            {turn.trace.support_policy.rated_turns > 0 &&
+              ` · 已纳入 ${turn.trace.support_policy.rated_turns} 条评分`}
+          </small>
+        )}
         {trace?.proposed_strategy && (
           <small>
             初始提议 ·{" "}

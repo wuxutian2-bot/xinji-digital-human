@@ -11,6 +11,7 @@ from .tts_manager import TTSTaskManager
 from ..agent.output_types import SentenceOutput, AudioOutput
 from ..agent.input_types import BatchInput, TextData, ImageData, TextSource, ImageSource
 from ..asr.asr_interface import ASRInterface
+from ..asr.acoustic import AcousticEvidence
 from ..asr.audio_input import validate_audio
 from ..live2d_model import Live2dModel
 from ..tts.tts_interface import TTSInterface
@@ -153,26 +154,36 @@ async def send_conversation_start_signals(websocket_send: WebSocketSend) -> None
     await websocket_send(json.dumps({"type": "full-text", "text": "Thinking..."}))
 
 
-async def process_user_input(
+async def transcribe_user_turn(
     user_input: Union[str, np.ndarray],
     asr_engine: ASRInterface,
     websocket_send: WebSocketSend,
-) -> str:
-    """Process user input, converting audio to text if needed"""
+) -> tuple[str, AcousticEvidence | None]:
+    """Return the transcript and optional evidence for this turn only."""
     if isinstance(user_input, np.ndarray):
         if asr_engine is None:
             raise ValueError("Speech input is disabled. Please use text input.")
         user_input = validate_audio(user_input, asr_engine.SAMPLE_RATE)
         logger.info("Transcribing audio input...")
-        input_text = await asr_engine.async_transcribe_np(user_input)
+        recognize = getattr(asr_engine, "transcribe_with_evidence", None)
+        evidence = None
+        if recognize is None:
+            input_text = await asr_engine.async_transcribe_np(user_input)
+        else:
+            input_text, evidence = await recognize(user_input)
         if not input_text or not input_text.strip():
             raise ValueError("No speech recognized. Please try again or use text input.")
         input_text = input_text.strip()
         await websocket_send(
             json.dumps({"type": "user-input-transcription", "text": input_text})
         )
-        return input_text
-    return user_input
+        return input_text, evidence
+    return user_input, None
+
+
+async def process_user_input(user_input, asr_engine, websocket_send) -> str:
+    text, _ = await transcribe_user_turn(user_input, asr_engine, websocket_send)
+    return text
 
 
 async def finalize_conversation_turn(

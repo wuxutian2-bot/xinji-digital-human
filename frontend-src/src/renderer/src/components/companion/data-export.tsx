@@ -8,7 +8,7 @@ export function DataExport() {
     <section>
       <h3>保存一份自己的记录</h3>
       <p className="xj-muted">
-        导出当前档案的全部感受记录、回应执行记录和保存的小步骤，下载为 JSON
+        导出当前档案的全部感受记录、回应执行记录、小步骤和应对经验，下载为 JSON
         文件。
         {profile?.synthetic_demo && "当前是示例档案，导出内容为虚构记录。"}
       </p>

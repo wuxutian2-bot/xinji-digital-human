@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import List, Optional, Dict, Any
 
+from ..asr.acoustic import AcousticEvidence
+
 
 class ImageSource(Enum):
     """Enum for different image sources"""
@@ -92,3 +94,4 @@ class BatchInput(BaseInput):
     images: Optional[List[ImageData]] = None
     files: Optional[List[FileData]] = None
     metadata: Optional[Dict[str, Any]] = None
+    acoustic: AcousticEvidence | None = None

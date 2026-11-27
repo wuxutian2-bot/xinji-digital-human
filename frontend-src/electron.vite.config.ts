@@ -27,6 +27,8 @@ export default defineConfig({
     plugins: [
       viteStaticCopy({
         targets: [
+          { src: normalizePath(resolve(__dirname, 'node_modules/@mediapipe/tasks-vision/vision_bundle.mjs')), dest: './libs/visual/' },
+          { src: normalizePath(resolve(__dirname, 'node_modules/@mediapipe/tasks-vision/wasm/*')), dest: './libs/visual/' },
           {
             src: normalizePath(resolve(__dirname, 'node_modules/@ricky0123/vad-web/dist/vad.worklet.bundle.min.js')),
             dest: './libs/',

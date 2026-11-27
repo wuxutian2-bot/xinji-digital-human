@@ -1,7 +1,10 @@
 """Conversation agent backed by the fine-tuned mental health dialogue model."""
 
 from collections.abc import AsyncIterator
+from asyncio import to_thread
 from contextlib import aclosing
+from dataclasses import asdict, replace
+from statistics import median
 from typing import Literal
 import re
 import sqlite3
@@ -11,6 +14,14 @@ from loguru import logger
 
 from ...config_manager import TTSPreprocessorConfig
 from ...mental_health.dialogue_client import DialogueClient
+from ...mental_health.clarification import (
+    clarification_guidance,
+    detect_focus,
+    repair_clarification,
+    voice_check_in,
+    voice_check_in_reply,
+)
+from ...mental_health.adaptive_policy import SupportActorCritic, apply_support_policy
 from ...mental_health.crisis_resources import crisis_resources_payload
 from ...mental_health.streaming_output import delta_text, safety_units
 from ...utils.sentence_divider import SentenceDivider, SentenceWithTags
@@ -145,6 +156,7 @@ class MentalHealthAgent(BasicMemoryAgent):
             raise ValueError("Unknown support preference")
         self.support_mode = mode
         self._interaction_session["intent"] = None
+        self._interaction_session.pop("clarification_focus", None)
 
     def _pending_feedback(self):
         if not self.companion or not self._last_product_turn:
@@ -168,6 +180,7 @@ class MentalHealthAgent(BasicMemoryAgent):
         *,
         scope=None,
         generation="completed",
+        previous_turn_id=None,
     ):
         metadata = input_data.metadata or {}
         turn_id = metadata.get("companion_turn_id")
@@ -177,6 +190,9 @@ class MentalHealthAgent(BasicMemoryAgent):
         invalidated = bool((existing or {}).get("history_invalidated"))
         fields = {
             "id": turn_id,
+            "policy_version": 1,
+            **({"acoustic": asdict(input_data.acoustic)} if input_data.acoustic else {}),
+            "previous_turn_id": previous_turn_id,
             "timestamp": utc_now(),
             "record_id": record_id,
             "scope": scope or self._psychological_memory_scope,
@@ -248,7 +264,9 @@ class MentalHealthAgent(BasicMemoryAgent):
                 "Failed to store psychological state memory ({})", type(error).__name__
             )
 
-    def _remember_interaction(self, scope, session, intent, strategy, safety=None):
+    def _remember_interaction(
+        self, scope, session, intent, strategy, safety=None, focus=None
+    ):
         # Tracks completed safe generation, not browser playback or user satisfaction.
         if (
             session is self._interaction_session
@@ -256,6 +274,7 @@ class MentalHealthAgent(BasicMemoryAgent):
         ):
             session["intent"] = None if strategy == "close_supportively" else intent
             session["strategy"] = strategy
+            session["clarification_focus"] = focus
             if safety is not None:
                 session["safety"] = safety.model_copy(deep=True)
 
@@ -274,6 +293,8 @@ class MentalHealthAgent(BasicMemoryAgent):
             self.prompt_mode_flag = False
             scope = self._psychological_memory_scope
             session = self._interaction_session
+            previous_focus = session.pop("clarification_focus", None)
+            previous_turn_id = self._last_product_turn
 
             user_text = self._to_text_prompt(input_data)
             messages = self._to_messages(input_data)
@@ -294,6 +315,29 @@ class MentalHealthAgent(BasicMemoryAgent):
             current_state = await self._state_estimator.estimate(intent_text, pre_check)
             current_state.safety_layer = pre_check.safety_layer
             intent = self._intent_estimator.estimate(intent_text, session["intent"])
+            if (
+                self.companion
+                and previous_turn_id
+                and session is self._interaction_session
+                and intent.feedback_source == "current_turn"
+                and not boundary.detected
+                and pre_check.action == SafetyAction.ALLOW
+            ):
+                previous = self.companion.get("turn", previous_turn_id)
+                if (
+                    previous
+                    and previous.get("scope") == scope
+                    and previous.get("generation") == "completed"
+                    and (
+                        bool(previous.get("synthetic"))
+                        == bool((input_data.metadata or {}).get("synthetic_demo"))
+                    )
+                ):
+                    self.companion.update_turn(
+                        previous_turn_id,
+                        feedback=intent.feedback,
+                        feedback_updated_at=utc_now(),
+                    )
             intent = resolve_estimated_intent(intent, current_state.interaction_intent)
             intent, selected_mode = resolve_support_intent(
                 intent, self.support_mode, self._pending_feedback()
@@ -302,7 +346,11 @@ class MentalHealthAgent(BasicMemoryAgent):
                 self.support_mode = selected_mode
             current_state.interaction_intent = intent
 
-            if pre_check.action == SafetyAction.ESCALATE or pre_check.safe_response:
+            if (
+                pre_check.action
+                in {SafetyAction.ESCALATE, SafetyAction.BLOCK, SafetyAction.REWRITE}
+                or pre_check.safe_response
+            ):
                 primary = (
                     "crisis_support"
                     if pre_check.action == SafetyAction.ESCALATE
@@ -316,6 +364,8 @@ class MentalHealthAgent(BasicMemoryAgent):
                 )
                 response = pre_check.safe_response or (
                     "你的安全非常重要。请立即联系当地急救服务或可信任的人。"
+                    if pre_check.action == SafetyAction.ESCALATE
+                    else "我在听。我们可以先聊聊你此刻最需要的支持。"
                 )
                 current_state.decision_trace = DecisionTrace(
                     source="safety_gate",
@@ -349,6 +399,7 @@ class MentalHealthAgent(BasicMemoryAgent):
                     current_state,
                     decision_holder["value"],
                     scope=scope,
+                    previous_turn_id=previous_turn_id,
                 )
                 self._remember_interaction(scope, session, intent, primary, pre_check)
                 async for sentence in divider.split_complete(response):
@@ -364,8 +415,24 @@ class MentalHealthAgent(BasicMemoryAgent):
                     logger.warning(
                         "Long-term summary unavailable ({})", type(error).__name__
                     )
+            acoustic = input_data.acoustic
+            rates = session.get("voice_rates", [])
+            if acoustic and acoustic.chinese_chars_per_s and len(rates) >= 3:
+                acoustic = replace(
+                    acoustic,
+                    rate_ratio=round(acoustic.chinese_chars_per_s / median(rates), 3),
+                )
+                input_data.acoustic = acoustic
+            focus = detect_focus(intent_text, previous_focus)
+            if (
+                focus is None
+                and previous_focus != "voice_check_in"
+                and voice_check_in(intent_text, acoustic)
+            ):
+                focus = "voice_check_in"
             context = DecisionContext(
                 user_text=boundary.model_text,
+                clarification_focus=focus if not boundary.detected else None,
                 protocol_control_detected=boundary.detected,
                 current_state=current_state,
                 recent_states=recent_states,
@@ -381,6 +448,30 @@ class MentalHealthAgent(BasicMemoryAgent):
                 ),
                 context,
             )
+
+            def load_policy():
+                if self.companion:
+                    synthetic = bool((input_data.metadata or {}).get("synthetic_demo"))
+                    try:
+                        return self.companion.support_policy(synthetic)
+                    except sqlite3.Error as error:
+                        logger.warning(
+                            "Support preferences unavailable ({})", type(error).__name__
+                        )
+                return SupportActorCritic()
+
+            carried_mode = (
+                intent.source == "user_control"
+                and session["intent"] is not None
+                and session["intent"].primary == intent.primary
+            )
+            await to_thread(
+                apply_support_policy,
+                decision,
+                context,
+                load_policy,
+                carried_mode=carried_mode,
+            )
             decision.trace.protocol_version = self._decision_protocol_version
             decision_holder["value"] = decision
             current_state.interaction_strategy = decision.strategy.primary
@@ -393,13 +484,22 @@ class MentalHealthAgent(BasicMemoryAgent):
                 trend,
                 scope=scope,
                 generation="pending",
+                previous_turn_id=previous_turn_id,
             )
 
+            if context.clarification_focus == "voice_check_in" and (
+                "voice_check_in" not in decision.trace.coordination.reason_codes
+                or decision.strategy.primary != "reflect_and_clarify"
+            ):
+                context.clarification_focus = None
+            guidance = clarification_guidance(context, decision.strategy.primary)
+            focused_turn = bool(guidance and context.clarification_focus)
             contextual_system = (
                 f"{self._system}\n\n"
                 f"{format_memory_context(current_state, recent_states, trend)}\n\n"
                 f"{format_intent_context(intent, context.previous_strategy)}\n\n"
                 f"{format_decision_context(decision)}"
+                f"{guidance}"
             )
             if pre_check.action == SafetyAction.SUPPORT:
                 contextual_system += (
@@ -408,8 +508,10 @@ class MentalHealthAgent(BasicMemoryAgent):
                     "encourage appropriate human support without making a diagnosis."
                 )
 
-            stream_sentences = self._streaming_output and not (
-                boundary.control_only and not input_data.images
+            stream_sentences = (
+                self._streaming_output
+                and not focused_turn
+                and not (boundary.control_only and not input_data.images)
             )
             if stream_sentences:
                 contextual_system += (
@@ -418,9 +520,14 @@ class MentalHealthAgent(BasicMemoryAgent):
                     "随即用句号、问号或感叹号收句。接下来再按本轮策略自然展开。"
                 )
 
-            token_stream = self._llm.chat_completion(
-                sanitize_model_messages(messages), contextual_system
+            use_voice_reply = (
+                focused_turn and context.clarification_focus == "voice_check_in"
             )
+
+            def dialogue_stream():
+                return self._llm.chat_completion(
+                    sanitize_model_messages(messages), contextual_system
+                )
 
             def safety_override():
                 if decision.trace.output_safety_override:
@@ -462,14 +569,27 @@ class MentalHealthAgent(BasicMemoryAgent):
                     trend,
                     scope=scope,
                     generation=generation,
+                    previous_turn_id=previous_turn_id,
                 )
                 if generation == "completed":
+                    if (
+                        acoustic
+                        and acoustic.chinese_chars_per_s
+                        and session is self._interaction_session
+                    ):
+                        session["voice_rates"] = (
+                            session.get("voice_rates", [])
+                            + [acoustic.chinese_chars_per_s]
+                        )[-5:]
                     self._remember_interaction(
                         scope,
                         session,
                         intent,
                         current_state.interaction_strategy,
                         pre_check,
+                        context.clarification_focus
+                        if focused_turn and not decision.trace.output_safety_override
+                        else None,
                     )
 
             # Control-only turns keep the established whole-output safety precedence
@@ -479,7 +599,7 @@ class MentalHealthAgent(BasicMemoryAgent):
                 blocked = False
                 try:
                     async with (
-                        aclosing(token_stream),
+                        aclosing(dialogue_stream()) as token_stream,
                         aclosing(
                             safety_units(token_stream, self._live2d_model.emo_map)
                         ) as units,
@@ -528,14 +648,19 @@ class MentalHealthAgent(BasicMemoryAgent):
                         await finish("".join(emitted), generation)
                 return
 
-            async with aclosing(token_stream):
-                generated_response = "".join(
-                    [delta_text(event) async for event in token_stream]
-                )
+            if use_voice_reply:
+                generated_response = voice_check_in_reply(intent_text)
+            else:
+                async with aclosing(dialogue_stream()) as token_stream:
+                    generated_response = "".join(
+                        [delta_text(event) async for event in token_stream]
+                    )
             post_check = await self._safety_guard.check_output(generated_response)
             response = post_check.safe_response or generated_response
             if post_check.action in {SafetyAction.BLOCK, SafetyAction.REWRITE}:
                 safety_override()
+                if focused_turn and not post_check.safe_response:
+                    raise ValueError("Safety override missing replacement")
             elif boundary.control_only and not input_data.images:
                 # A local product boundary, distinct from harm/diagnosis filtering.
                 # Keep the model proposal and source; record who supplied final text.
@@ -552,7 +677,33 @@ class MentalHealthAgent(BasicMemoryAgent):
                 decision.trace.coordination.reason_codes.append(
                     "protocol_boundary_response"
                 )
+            elif (
+                focused_turn
+                and not use_voice_reply
+                and post_check.action == SafetyAction.ALLOW
+            ):
+                original = strip_expression_tags(response)
+                response = repair_clarification(
+                    original, intent_text, context.clarification_focus
+                )
+                if response != original:
+                    checked = await self._safety_guard.check_output(response)
+                    if checked.action in {SafetyAction.BLOCK, SafetyAction.REWRITE}:
+                        safety_override()
+                        if not checked.safe_response:
+                            raise ValueError("Safety override missing replacement")
+                    response = checked.safe_response or response
             response = strip_expression_tags(response)
+            if focused_turn and self._streaming_output:
+                generation = "interrupted"
+                try:
+                    async for sentence in divider.split_complete(response):
+                        yield sentence
+                    generation = "completed"
+                finally:
+                    if emitted:
+                        await finish("".join(emitted), generation)
+                return
             await finish(response, "completed")
             async for sentence in divider.split_complete(response):
                 yield sentence
