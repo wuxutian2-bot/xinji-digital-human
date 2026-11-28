@@ -13,10 +13,12 @@ from uuid import uuid4
 from loguru import logger
 
 from ...config_manager import TTSPreprocessorConfig
-from ...mental_health.dialogue_client import DialogueClient
+from ...mental_health.dialogue_client import CLOUD_CONSENT_CTX, DialogueClient
 from ...mental_health.clarification import (
+    apply_bounded_multimodal_nudge,
     clarification_guidance,
     detect_focus,
+    detect_focus_with_semantic_fallback,
     repair_clarification,
     voice_check_in,
     voice_check_in_reply,
@@ -96,14 +98,19 @@ class MentalHealthAgent(BasicMemoryAgent):
         behavior_frontend_enabled: bool = False,
         decision_protocol_version: Literal[1, 2] = 2,
         streaming_output: bool = True,
+        multimodal_nudge_enabled: bool = False,
+        clarification_semantic_fallback: bool = False,
     ) -> None:
         self._safety_guard = safety_guard
         self._streaming_output = streaming_output
+        self._multimodal_nudge_enabled = bool(multimodal_nudge_enabled)
+        self._clarification_semantic_fallback = bool(clarification_semantic_fallback)
         self._decision_client = decision_client
         self._state_estimator = state_estimator
         self._psychological_memory = memory_service
         self.companion = companion_for(self)
         self.support_mode = None
+        self.runtime_summary: dict = {}
         self._last_product_turn = None
         self._consumed_feedback = None
         self._psychological_memory_scope = f"session:{uuid4().hex}"
@@ -181,6 +188,7 @@ class MentalHealthAgent(BasicMemoryAgent):
         scope=None,
         generation="completed",
         previous_turn_id=None,
+        recalled_episodes=None,
     ):
         metadata = input_data.metadata or {}
         turn_id = metadata.get("companion_turn_id")
@@ -218,6 +226,36 @@ class MentalHealthAgent(BasicMemoryAgent):
             "requested_voice": decision.voice.model_dump(mode="json"),
             "support_mode": self.support_mode,
             "generation": generation,
+            "recalled_episodes": [
+                {
+                    "id": ep["id"],
+                    "scene": ep.get("scene"),
+                    "event_summary": ep.get("event_summary"),
+                    "user_quote": ep.get("user_quote"),
+                    "coping_method": ep.get("coping_method"),
+                    "score_diff": ep.get("score_diff"),
+                    "relevance": ep.get("relevance"),
+                    "provenance": ep.get("provenance"),
+                }
+                for ep in (recalled_episodes or [])
+            ],
+            "runtime": {
+                "onnx_loaded": getattr(self._state_estimator, "is_ready", None),
+                "estimator_latency_ms": getattr(
+                    self._state_estimator, "last_latency_ms", None
+                ),
+                "safety_l2_status": (
+                    "disabled"
+                    if state.safety_layer is None
+                    else (
+                        state.safety_layer.fallback_reason
+                        if state.safety_layer.status == "fallback"
+                        and state.safety_layer.fallback_reason
+                        else state.safety_layer.status
+                    )
+                ),
+                "llm_route": getattr(self._llm, "last_route", "local"),
+            },
         }
         if existing is None:
             self.companion.put(
@@ -244,6 +282,7 @@ class MentalHealthAgent(BasicMemoryAgent):
         self._psychological_memory_scope = f"{conf_uid}:{history_uid}"
         self._interaction_session = {"intent": None, "strategy": None}
         self.support_mode = None
+        self.runtime_summary: dict = {}
         self._last_product_turn = None
         self._consumed_feedback = None
 
@@ -417,6 +456,18 @@ class MentalHealthAgent(BasicMemoryAgent):
                     logger.warning(
                         "Long-term summary unavailable ({})", type(error).__name__
                     )
+            recalled_episodes = []
+            if self.companion and pre_check.action == SafetyAction.ALLOW and not boundary.detected:
+                try:
+                    recalled_episodes = await to_thread(
+                        self.companion.retrieve_relevant_episodes,
+                        intent_text,
+                        current_state.observed_dimensions,
+                    )
+                except sqlite3.Error as error:
+                    logger.warning(
+                        "Episodic recall unavailable ({})", type(error).__name__
+                    )
             acoustic = input_data.acoustic
             rates = session.get("voice_rates", [])
             if acoustic and acoustic.chinese_chars_per_s and len(rates) >= 3:
@@ -425,13 +476,26 @@ class MentalHealthAgent(BasicMemoryAgent):
                     rate_ratio=round(acoustic.chinese_chars_per_s / median(rates), 3),
                 )
                 input_data.acoustic = acoustic
-            focus = detect_focus(intent_text, previous_focus)
+            visual_cue = (input_data.metadata or {}).get("visual_cue")
+            focus = detect_focus_with_semantic_fallback(
+                intent_text,
+                previous_focus,
+                enable_semantic=self._clarification_semantic_fallback,
+            )
             if (
                 focus is None
                 and previous_focus != "voice_check_in"
-                and voice_check_in(intent_text, acoustic)
+                and voice_check_in(intent_text, acoustic, visual_cue=visual_cue)
             ):
                 focus = "voice_check_in"
+            if (
+                self._multimodal_nudge_enabled
+                and focus == "voice_check_in"
+                and (acoustic is not None or visual_cue is not None)
+            ):
+                current_state = apply_bounded_multimodal_nudge(
+                    current_state, acoustic, visual_cue=visual_cue, enabled=True
+                )
             context = DecisionContext(
                 user_text=boundary.model_text,
                 clarification_focus=focus if not boundary.detected else None,
@@ -487,6 +551,7 @@ class MentalHealthAgent(BasicMemoryAgent):
                 scope=scope,
                 generation="pending",
                 previous_turn_id=previous_turn_id,
+                recalled_episodes=recalled_episodes,
             )
 
             if context.clarification_focus == "voice_check_in" and (
@@ -498,7 +563,7 @@ class MentalHealthAgent(BasicMemoryAgent):
             focused_turn = bool(guidance and context.clarification_focus)
             contextual_system = (
                 f"{self._system}\n\n"
-                f"{format_memory_context(current_state, recent_states, trend)}\n\n"
+                f"{format_memory_context(current_state, recent_states, trend, recalled_episodes=recalled_episodes)}\n\n"
                 f"{format_intent_context(intent, context.previous_strategy)}\n\n"
                 f"{format_decision_context(decision)}"
                 f"{guidance}"
@@ -527,6 +592,12 @@ class MentalHealthAgent(BasicMemoryAgent):
             )
 
             def dialogue_stream():
+                eff = (
+                    self.companion.effective_consent()
+                    if self.companion
+                    else {"allow_cloud_processing": False}
+                )
+                CLOUD_CONSENT_CTX.set(bool(eff["allow_cloud_processing"]))
                 return self._llm.chat_completion(
                     sanitize_model_messages(messages), contextual_system
                 )
@@ -572,6 +643,7 @@ class MentalHealthAgent(BasicMemoryAgent):
                     scope=scope,
                     generation=generation,
                     previous_turn_id=previous_turn_id,
+                    recalled_episodes=recalled_episodes,
                 )
                 if generation == "completed":
                     if (

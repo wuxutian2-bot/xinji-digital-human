@@ -686,9 +686,16 @@ export function Replay({ turn }: { turn: Turn }) {
 export function Trial() {
   const { profile, mutate, busy, setTab } = useCompanion();
   const [accepted, setAccepted] = useState(profile?.consent?.accepted ?? false);
+  const [adultConfirmed, setAdultConfirmed] = useState(
+    profile?.consent?.adult_confirmed ?? false,
+  );
   const [retain, setRetain] = useState(
     profile?.consent?.retain_conversation ?? false,
   );
+  const [allowCloud, setAllowCloud] = useState(
+    profile?.consent?.allow_cloud_processing ?? false,
+  );
+  const canUse = accepted && adultConfirmed;
   return (
     <section className="xj-card">
       <h3>由你决定，保留什么</h3>
@@ -699,17 +706,25 @@ export function Trial() {
         感受记录、小步骤、自己写下的应对经验和操作记录留在当前电脑。
         {profile?.synthetic_demo
           ? "现在是示例体验：预置历史为虚构，回复使用固定内容，不调用对话模型或语音服务。"
-          : "若使用在线对话或语音服务，相关文字或音频会发送给对应服务商；体验前可以向组织者了解具体配置。"}
+          : "默认仅使用本地模型与本地语音合成；仅当您单独勾选“允许云端备援”且本地服务不可用时，相关文字或语音请求才会发送至云端备援服务商。"}
       </p>
       {profile?.trial_mode ? (
         <>
           <label className="xj-check">
             <input
               type="checkbox"
+              checked={adultConfirmed}
+              onChange={(e) => setAdultConfirmed(e.target.checked)}
+            />
+            我已成年（年满 18 周岁）
+          </label>
+          <label className="xj-check">
+            <input
+              type="checkbox"
               checked={accepted}
               onChange={(e) => setAccepted(e.target.checked)}
             />
-            我已成年，了解说明并自愿参加本次体验
+            我已了解说明并自愿参加本次体验
           </label>
           <label className="xj-check">
             <input
@@ -719,8 +734,16 @@ export function Trial() {
             />
             另行同意保留之后的聊天文本，供本次项目复核（可不选）
           </label>
+          <label className="xj-check">
+            <input
+              type="checkbox"
+              checked={allowCloud}
+              onChange={(e) => setAllowCloud(e.target.checked)}
+            />
+            允许在本地模型/语音不可用时使用云端备援（可不选，未选则禁止外发）
+          </label>
           <p className="xj-muted">
-            不保留文本时，关闭会话后不能恢复原对话。取消保留只影响之后的消息；已有文本可在聊天历史中删除。
+            不保留文本时，关闭会话后不能恢复原对话。取消保留只影响之后的消息；已有文本可在聊天历史中删除。未勾选云端备援时，所有请求严格停留在本地。
           </p>
           <button
             className="xj-primary"
@@ -729,21 +752,26 @@ export function Trial() {
               if (
                 (await mutate("/consent", "PUT", {
                   accepted,
-                  retain_conversation: accepted && retain,
+                  adult_confirmed: adultConfirmed,
+                  retain_conversation: canUse && retain,
+                  allow_cloud_processing: canUse && allowCloud,
                 })) &&
-                accepted
+                canUse
               )
                 setTab("overview");
             }}
           >
-            {accepted ? "保存选择，开始体验" : "保存我的选择"}
+            {canUse ? "保存选择，开始体验" : "保存我的选择"}
           </button>
           <p role="status">
             当前状态：
-            {profile.consent?.accepted ? "已同意体验" : "尚未同意体验"}；
+            {profile.can_participate ? "已确认成年并同意体验" : "尚未完成成年与参与确认"}；
             {profile.consent?.retain_conversation
               ? "保留之后的聊天文本"
-              : "不保留之后的聊天文本"}
+              : "不保留之后的聊天文本"}；
+            {profile.allow_cloud_processing
+              ? "允许云端备援"
+              : "禁止云端外发"}
           </p>
         </>
       ) : (
@@ -769,7 +797,12 @@ export function CompanionPanel() {
   const body = useRef<HTMLElement>(null);
   const replay = c.tab === "replay";
   const secondary = c.tab === "records" || c.tab === "trial";
-  const needsConsent = c.profile?.trial_mode && !c.profile.consent?.accepted;
+  const needsConsent =
+    c.profile?.trial_mode &&
+    !(
+      c.profile.can_participate ??
+      Boolean(c.profile.consent?.accepted && c.profile.consent?.adult_confirmed)
+    );
   const close = () => {
     if (c.demoView) window.location.assign(window.location.pathname);
     else c.close();

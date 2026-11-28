@@ -21,6 +21,17 @@ class AudioManager {
    */
   stopCurrentAudioAndLipSync() {
     if (this.currentAudio) {
+      if (typeof window !== 'undefined') {
+        const w = window as any;
+        if (!Array.isArray(w.__xinjiPlaybackEvents)) w.__xinjiPlaybackEvents = [];
+        w.__xinjiPlaybackEvents.push({
+          event: 'interrupted',
+          turnId: null,
+          segmentId: null,
+          ts_ms: performance.now(),
+          wall_ms: Date.now(),
+        });
+      }
       console.log('[AudioManager] Stopping current audio and lip sync');
       const audio = this.currentAudio;
       const model = this.currentModel;

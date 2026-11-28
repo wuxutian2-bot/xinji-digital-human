@@ -97,19 +97,29 @@ class TTSTaskManager:
         Process and send payloads in correct order.
         Runs continuously until all payloads are processed.
         """
-        buffered_payloads: Dict[int, Dict] = {}
+        buffered_payloads: Dict[tuple[int, int], tuple[Dict, bool]] = {}
+        next_chunk = 0
 
         while True:
             try:
-                # Get payload from queue
-                payload, sequence_number = await self._payload_queue.get()
-                buffered_payloads[sequence_number] = payload
+                item = await self._payload_queue.get()
+                if len(item) == 2:
+                    payload, sequence_number = item
+                    chunk_index, is_last = 0, True
+                else:
+                    payload, sequence_number, chunk_index, is_last = item
+                buffered_payloads[(sequence_number, chunk_index)] = (payload, is_last)
 
-                # Send payloads in order
-                while self._next_sequence_to_send in buffered_payloads:
-                    next_payload = buffered_payloads.pop(self._next_sequence_to_send)
+                while (self._next_sequence_to_send, next_chunk) in buffered_payloads:
+                    next_payload, done_seq = buffered_payloads.pop(
+                        (self._next_sequence_to_send, next_chunk)
+                    )
                     await websocket_send(json.dumps(next_payload))
-                    self._next_sequence_to_send += 1
+                    if done_seq:
+                        self._next_sequence_to_send += 1
+                        next_chunk = 0
+                    else:
+                        next_chunk += 1
 
                 self._payload_queue.task_done()
 
@@ -141,10 +151,72 @@ class TTSTaskManager:
     ) -> None:
         """Process TTS generation and queue the result for ordered delivery"""
         audio_file_path = None
+        streamed_any = False
+        pending_chunk = None
+        last_sent_idx = -1
         try:
             controls = resolve_voice_controls(tts_engine, actions)
             if actions is not None:
                 actions = replace(actions, voice_applied=controls)
+            if getattr(tts_engine, "stream_chunks", False) and hasattr(
+                tts_engine, "async_stream_wav_chunks"
+            ):
+                async for chunk_index, wav_bytes in tts_engine.async_stream_wav_chunks(
+                    tts_text,
+                    speed=controls["speed"],
+                    style=controls["style"],
+                    energy=controls["energy"],
+                    voice_id=controls.get("voice_id"),
+                    instruction=controls.get("instruction"),
+                ):
+                    if pending_chunk is not None:
+                        prev_idx, prev_path = pending_chunk
+                        pending_chunk = None
+                        try:
+                            payload = prepare_audio_payload(
+                                audio_path=prev_path,
+                                display_text=display_text if prev_idx == 0 else DisplayText(text="", name=display_text.name, avatar=display_text.avatar),
+                                actions=actions if prev_idx == 0 else None,
+                            )
+                            await self._payload_queue.put(
+                                (payload, sequence_number, prev_idx, False)
+                            )
+                            last_sent_idx = prev_idx
+                            streamed_any = True
+                        finally:
+                            tts_engine.remove_file(prev_path)
+                    chunk_path = tts_engine._save(
+                        wav_bytes,
+                        f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{str(uuid.uuid4())[:8]}_c{chunk_index}",
+                    )
+                    pending_chunk = (chunk_index, chunk_path)
+                if pending_chunk is not None:
+                    last_idx, last_path = pending_chunk
+                    pending_chunk = None
+                    try:
+                        try:
+                            payload = prepare_audio_payload(
+                                audio_path=last_path,
+                                display_text=display_text if last_idx == 0 else DisplayText(text="", name=display_text.name, avatar=display_text.avatar),
+                                actions=actions if last_idx == 0 else None,
+                            )
+                        except ValueError:
+                            if not streamed_any:
+                                raise
+                            payload = prepare_audio_payload(
+                                audio_path=None,
+                                display_text=DisplayText(text="", name=display_text.name, avatar=display_text.avatar),
+                                actions=None,
+                            )
+                        await self._payload_queue.put(
+                            (payload, sequence_number, last_idx, True)
+                        )
+                        last_sent_idx = last_idx
+                        streamed_any = True
+                    finally:
+                        tts_engine.remove_file(last_path)
+                    return
+                raise RuntimeError("TTS stream returned no audio")
             audio_file_path = await self._generate_audio(
                 tts_engine,
                 tts_text,
@@ -164,16 +236,32 @@ class TTSTaskManager:
             # Queue the payload with its sequence number
             await self._payload_queue.put((payload, sequence_number))
 
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             logger.error(f"Error preparing audio payload: {e}")
-            # Queue silent payload for error case
-            payload = prepare_audio_payload(
-                audio_path=None,
-                display_text=display_text,
-                actions=actions,
-            )
-            payload["tts_error"] = True
-            await self._payload_queue.put((payload, sequence_number))
+            if pending_chunk is not None:
+                _, leftover_path = pending_chunk
+                pending_chunk = None
+                tts_engine.remove_file(leftover_path)
+            if not streamed_any:
+                payload = prepare_audio_payload(
+                    audio_path=None,
+                    display_text=display_text,
+                    actions=actions,
+                )
+                payload["tts_error"] = True
+                await self._payload_queue.put((payload, sequence_number))
+            else:
+                payload = prepare_audio_payload(
+                    audio_path=None,
+                    display_text=DisplayText(text="", name=display_text.name, avatar=display_text.avatar),
+                    actions=None,
+                )
+                payload["tts_error"] = True
+                await self._payload_queue.put(
+                    (payload, sequence_number, last_sent_idx + 1, True)
+                )
 
         finally:
             if audio_file_path:
@@ -234,6 +322,7 @@ class TTSTaskManager:
         self.task_list.clear()
         if self._sender_task:
             self._sender_task.cancel()
+            self._sender_task = None
         self._sequence_counter = 0
         self._next_sequence_to_send = 0
         # Create a new queue to clear any pending items

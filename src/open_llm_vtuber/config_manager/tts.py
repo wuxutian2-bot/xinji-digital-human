@@ -699,6 +699,10 @@ class BreezeTTSConfig(I18nMixin):
     style_instructions: Dict[str, str] = Field(default_factory=dict)
     presets: Dict[str, BreezeVoicePreset] = Field(default_factory=dict)
     voices_dir: Optional[str] = None
+    fallback_edge_voice: Optional[str] = None
+    stream_chunks: bool = False
+    first_chunk_bytes: int = Field(24000, ge=4000, le=200000)
+    chunk_bytes: int = Field(48000, ge=8000, le=400000)
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "base_url": Description(

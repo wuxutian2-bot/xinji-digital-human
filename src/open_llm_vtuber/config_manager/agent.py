@@ -59,6 +59,17 @@ class BasicMemoryAgentConfig(I18nMixin, BaseModel):
     }
 
 
+class MentalHealthDialogueFallbackConfig(I18nMixin, BaseModel):
+    """Optional cloud fallback endpoint for the mental health dialogue model."""
+
+    base_url: str = Field(..., alias="base_url", min_length=1)
+    llm_api_key: str = Field(..., alias="llm_api_key")
+    model: str = Field(..., alias="model", min_length=1)
+    organization_id: Optional[str] = Field(None, alias="organization_id")
+    project_id: Optional[str] = Field(None, alias="project_id")
+    temperature: float = Field(0.7, alias="temperature", ge=0.0, le=2.0)
+
+
 class MentalHealthDialogueConfig(I18nMixin, BaseModel):
     """OpenAI-compatible endpoint for the fine-tuned dialogue model."""
 
@@ -71,6 +82,11 @@ class MentalHealthDialogueConfig(I18nMixin, BaseModel):
     interrupt_method: Literal["system", "user"] = Field(
         "user", alias="interrupt_method"
     )
+    fallback: Optional[MentalHealthDialogueFallbackConfig] = Field(
+        None, alias="fallback"
+    )
+    probe_timeout_seconds: float = Field(1.5, gt=0.1, le=30.0)
+    max_local_concurrency: int = Field(1, ge=1, le=16)
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "base_url": Description(
@@ -182,6 +198,8 @@ class MentalHealthAgentConfig(I18nMixin, BaseModel):
     estimator_timeout: float = Field(6.0, gt=0, le=120)
     streaming_output: bool = True
     expression_enabled: bool = True
+    multimodal_nudge_enabled: bool = False
+    clarification_semantic_fallback: bool = False
     context_version: Literal[1, 2] = 1
     safety_llm: MentalHealthSafetyLLMConfig = Field(
         default_factory=MentalHealthSafetyLLMConfig

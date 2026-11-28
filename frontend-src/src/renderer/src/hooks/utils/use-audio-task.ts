@@ -31,6 +31,25 @@ interface AudioTaskOptions {
 /**
  * Custom hook for handling audio playback tasks with Live2D lip sync
  */
+const recordPlaybackEvent = (
+  event: 'play_start' | 'interrupted' | 'ended',
+  turnId?: string,
+  segmentId?: number,
+) => {
+  const w = window as any;
+  if (!Array.isArray(w.__xinjiPlaybackEvents)) w.__xinjiPlaybackEvents = [];
+  w.__xinjiPlaybackEvents.push({
+    event,
+    turnId: turnId ?? null,
+    segmentId: segmentId ?? null,
+    ts_ms: performance.now(),
+    wall_ms: Date.now(),
+  });
+  if (w.__xinjiPlaybackEvents.length > 200) {
+    w.__xinjiPlaybackEvents.splice(0, w.__xinjiPlaybackEvents.length - 200);
+  }
+};
+
 export const useAudioTask = () => {
   const { t } = useTranslation();
   const { aiState, backendSynthComplete, setBackendSynthComplete } = useAiState();
@@ -217,6 +236,7 @@ export const useAudioTask = () => {
         }, { once: true });
 
         audio.addEventListener('playing', () => {
+          recordPlaybackEvent('play_start', options.turnId, options.segmentId);
           if (audioManager.isCurrentAudio(audio)) listeningBehavior.clear();
         }, { once: true });
 

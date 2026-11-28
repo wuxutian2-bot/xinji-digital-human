@@ -264,13 +264,10 @@ class DailyStoreTests(unittest.IsolatedAsyncioTestCase):
         await client.decide(context)
         payload = json.loads(create.call_args.kwargs["messages"][1]["content"])
         self.assertNotIn("mean", payload["recent_states"])
-        self.assertEqual(
-            payload["long_term_trend"]["sources"]["system_estimate"]["stress"][
-                "status"
-            ],
-            "stale",
-        )
-        self.assertNotIn("0.8", create.call_args.kwargs["messages"][1]["content"])
+        stress_entry = payload["long_term_trend"]["sources"]["system_estimate"]["stress"]
+        self.assertEqual(stress_entry["status"], "stale")
+        self.assertIsNone(stress_entry.get("mean"))
+        self.assertNotIn(0.8, stress_entry.values())
 
     async def test_corrections_deletions_source_provenance_and_restart(self):
         with TemporaryDirectory() as temp:

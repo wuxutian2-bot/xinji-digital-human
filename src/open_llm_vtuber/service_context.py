@@ -243,9 +243,10 @@ class ServiceContext:
         self.user_id = user_id
 
         # Initialize session-specific MCP components
+        basic_agent_cfg = self.character_config.agent_config.agent_settings.basic_memory_agent
         await self._init_mcp_components(
-            self.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp,
-            self.character_config.agent_config.agent_settings.basic_memory_agent.mcp_enabled_servers,
+            bool(basic_agent_cfg and basic_agent_cfg.use_mcpp),
+            basic_agent_cfg.mcp_enabled_servers if basic_agent_cfg else [],
         )
 
         if (
@@ -292,11 +293,11 @@ class ServiceContext:
         # init vad from character config
         self.init_vad(config.character_config.vad_config)
 
+        basic_agent_cfg = config.character_config.agent_config.agent_settings.basic_memory_agent
+        use_mcpp = bool(basic_agent_cfg and basic_agent_cfg.use_mcpp)
+
         # Initialize shared ToolAdapter if it doesn't exist yet
-        if (
-            not self.tool_adapter
-            and config.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp
-        ):
+        if not self.tool_adapter and use_mcpp:
             if not self.mcp_server_registery:
                 logger.info(
                     "Initializing shared ServerRegistry within load_from_config."
@@ -307,8 +308,8 @@ class ServiceContext:
 
         # Initialize MCP Components before initializing Agent
         await self._init_mcp_components(
-            config.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp,
-            config.character_config.agent_config.agent_settings.basic_memory_agent.mcp_enabled_servers,
+            use_mcpp,
+            basic_agent_cfg.mcp_enabled_servers if basic_agent_cfg else [],
         )
 
         # init agent from character config

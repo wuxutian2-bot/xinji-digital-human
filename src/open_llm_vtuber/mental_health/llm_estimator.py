@@ -33,9 +33,18 @@ class Extraction(BaseModel):
     feedback: Literal["unspecified", "unhelpful", "helpful"]
 
 
+from urllib.parse import urlsplit
+import httpx
+
 class LLMStateIntentEstimator:
     def __init__(self, base_url, model, llm_api_key, timeout=6.0):
-        self.client = AsyncOpenAI(base_url=base_url, api_key=llm_api_key, max_retries=0)
+        is_local = urlsplit(base_url).hostname in {"127.0.0.1", "localhost", "::1"}
+        self.client = AsyncOpenAI(
+            base_url=base_url,
+            api_key=llm_api_key,
+            max_retries=0,
+            **({"http_client": httpx.AsyncClient(trust_env=False)} if is_local else {}),
+        )
         self.model = model
         self.timeout = timeout
         self.rules = ContextStateEstimator()

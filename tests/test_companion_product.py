@@ -46,7 +46,9 @@ class CompanionProductTests(unittest.IsolatedAsyncioTestCase):
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test/api/companion"
         )
-        await self.client.put("/consent", json={"accepted": True})
+        await self.client.put(
+            "/consent", json={"accepted": True, "adult_confirmed": True}
+        )
 
     async def asyncTearDown(self):
         await self.client.aclose()
@@ -274,7 +276,9 @@ class CompanionProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (await self.client.put(path + "/start", json=body)).status_code, 403
         )
-        await self.client.put("/consent", json={"accepted": True})
+        await self.client.put(
+            "/consent", json={"accepted": True, "adult_confirmed": True}
+        )
         self.assertEqual(
             (await self.client.put(path + "/start", json=body)).status_code, 200
         )
@@ -329,7 +333,9 @@ class CompanionProductTests(unittest.IsolatedAsyncioTestCase):
         self.context.agent_engine._psychological_memory = (
             SqlitePsychologicalMemoryService(str(self.path), "p02")
         )
-        await self.client.put("/consent", json={"accepted": True})
+        await self.client.put(
+            "/consent", json={"accepted": True, "adult_confirmed": True}
+        )
         self.assertEqual((await self.client.get("/experiences")).json(), [])
         self.assertEqual((await self.client.put(url, json=note)).status_code, 404)
         self.assertEqual((await self.client.post(url + "/reuse")).status_code, 404)

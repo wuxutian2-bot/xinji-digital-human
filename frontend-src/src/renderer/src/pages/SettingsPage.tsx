@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/context/auth-context";
 import { useCompanion } from "@/components/companion/companion-context";
 import { useWebSocket } from "@/context/websocket-context";
@@ -160,10 +160,23 @@ function VoiceCard() {
 function PrivacyDataCard() {
   const c = useCompanion();
   const [accepted, setAccepted] = useState(c.profile?.consent?.accepted ?? false);
+  const [adultConfirmed, setAdultConfirmed] = useState(
+    c.profile?.consent?.adult_confirmed ?? false,
+  );
   const [retain, setRetain] = useState(
     c.profile?.consent?.retain_conversation ?? false,
   );
+  const [allowCloud, setAllowCloud] = useState(
+    c.profile?.consent?.allow_cloud_processing ?? false,
+  );
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    setAccepted(c.profile?.consent?.accepted ?? false);
+    setAdultConfirmed(c.profile?.consent?.adult_confirmed ?? false);
+    setRetain(c.profile?.consent?.retain_conversation ?? false);
+    setAllowCloud(c.profile?.consent?.allow_cloud_processing ?? false);
+  }, [c.profile?.consent]);
 
   return (
     <section className="xp-glass xp-card">
@@ -189,17 +202,25 @@ function PrivacyDataCard() {
           {notice}
         </p>
       )}
-      {c.profile?.trial_mode && (
+      {c.profile && (
         <>
           <div className="xp-divider" />
           <div className="xp-form">
             <label className="xp-check">
               <input
                 type="checkbox"
+                checked={adultConfirmed}
+                onChange={(e) => setAdultConfirmed(e.target.checked)}
+              />
+              <span>我已成年（年满 18 周岁）</span>
+            </label>
+            <label className="xp-check">
+              <input
+                type="checkbox"
                 checked={accepted}
                 onChange={(e) => setAccepted(e.target.checked)}
               />
-              <span>我已成年，自愿参加本次体验</span>
+              <span>我已阅读体验说明，自愿参加本次体验</span>
             </label>
             <label className="xp-check">
               <input
@@ -209,16 +230,37 @@ function PrivacyDataCard() {
               />
               <span>保留聊天文本用于项目复核（可选）</span>
             </label>
+            <label className="xp-check">
+              <input
+                type="checkbox"
+                checked={allowCloud}
+                onChange={(e) => setAllowCloud(e.target.checked)}
+              />
+              <span>
+                允许在本地模型/语音不可用时使用云端备援（可选；未勾选则严格禁止外发）
+              </span>
+            </label>
+            <p className="xp-muted" style={{ margin: 0 }}>
+              数据出境/外发说明：感受记录与对话记忆默认仅保留在本地数据库；仅当您同时确认成年、同意参与并勾选“允许云端备援”时，才会在本地服务不可用时将当前请求发送至云端备援接口。
+            </p>
             <button
               type="button"
               className="xp-secondary"
               disabled={c.busy}
-              onClick={() =>
-                void c.mutate("/consent", "PUT", {
-                  accepted,
-                  retain_conversation: accepted && retain,
-                })
-              }
+              onClick={async () => {
+                setNotice("");
+                const canUse = accepted && adultConfirmed;
+                if (
+                  await c.mutate("/consent", "PUT", {
+                    accepted,
+                    adult_confirmed: adultConfirmed,
+                    retain_conversation: canUse && retain,
+                    allow_cloud_processing: canUse && allowCloud,
+                  })
+                ) {
+                  setNotice("隐私设置已保存");
+                }
+              }}
             >
               保存隐私设置
             </button>

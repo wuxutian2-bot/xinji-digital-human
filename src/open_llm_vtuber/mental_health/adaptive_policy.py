@@ -133,7 +133,13 @@ def review_support_plan(
 
 
 def apply_support_policy(
-    result: DecisionResult, context: DecisionContext, load_policy, *, carried_mode=False
+    result: DecisionResult,
+    context: DecisionContext,
+    load_policy,
+    *,
+    carried_mode=False,
+    enable_actor: bool = True,
+    enable_reviewer: bool = True,
 ):
     trace = result.trace.coordination
     prior = plan_action(result.strategy.primary, result.strategy.secondary)
@@ -154,11 +160,12 @@ def apply_support_policy(
         context.current_state.emotion.peak() >= 0.7,
         intent.advice_preference,
     )
-    policy = load_policy()
+    policy = load_policy() if enable_actor else SupportActorCritic()
     action = prior
     # Direct instructions and explicit repairs retain precedence over learned preferences.
     if (
-        prior in allowed_actions(state)
+        enable_actor
+        and prior in allowed_actions(state)
         and policy.rated_turns
         and not (
             (intent.certainty == "explicit" and not carried_mode)
@@ -181,7 +188,9 @@ def apply_support_policy(
             )
         )
         result.strategy.primary, result.strategy.secondary = PLANS[action]
-    action, reason = review_support_plan(result, action, state, context)
+    reason = None
+    if enable_reviewer:
+        action, reason = review_support_plan(result, action, state, context)
     if reason:
         trace.winner_role = "reviewer"
         trace.reason_codes.append("plan_revised")

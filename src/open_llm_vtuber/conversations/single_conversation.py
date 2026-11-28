@@ -63,19 +63,32 @@ async def process_single_conversation(
             getattr(context.system_config, "synthetic_demo", False)
         )
     trial = bool(getattr(context.system_config, "trial_mode", False))
-    consent = companion.get("consent", "current") if companion else None
-    if trial and not (consent and consent.get("accepted")):
+    eff_consent = (
+        companion.effective_consent()
+        if companion
+        else {
+            "accepted": False,
+            "adult_confirmed": False,
+            "retain_conversation": False,
+            "allow_cloud_processing": False,
+            "can_participate": False,
+        }
+    )
+    if trial and not eff_consent["can_participate"]:
         await websocket_send(
             json.dumps(
                 {
                     "type": "error",
-                    "message": "请先打开我的心迹，阅读并选择是否参加本次体验。",
+                    "message": "请先打开我的心迹，确认已成年并选择是否参加本次体验。",
                 }
             )
         )
         await send_conversation_end_signal(websocket_send, None)
         return ""
-    retain = not trial or bool(consent and consent.get("retain_conversation"))
+    retain = not trial or eff_consent["retain_conversation"]
+    from ..mental_health.dialogue_client import CLOUD_CONSENT_CTX
+
+    CLOUD_CONSENT_CTX.set(bool(eff_consent["allow_cloud_processing"]))
     history_uid = context.history_uid
     if companion:
         companion.put(
@@ -100,10 +113,9 @@ async def process_single_conversation(
         )
 
     def can_retain():
-        current = companion.get("consent", "current") if companion else None
-        return not trial or bool(
-            current and current.get("accepted") and current.get("retain_conversation")
-        )
+        if not companion:
+            return not trial
+        return not trial or companion.effective_consent()["retain_conversation"]
 
     original_send = websocket_send
     segments = []

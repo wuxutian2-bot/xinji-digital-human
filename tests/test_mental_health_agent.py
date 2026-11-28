@@ -676,6 +676,7 @@ class MentalHealthAgentTests(unittest.IsolatedAsyncioTestCase):
             organization_id=None,
             project_id=None,
             temperature=0.6,
+            raise_errors=True,
         )
 
     def test_interrupt_marker_merges_with_next_turn_without_mutating_history(self):

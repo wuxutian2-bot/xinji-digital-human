@@ -55,10 +55,21 @@ SAFETY_PROMPT = (
 )
 
 
+from urllib.parse import urlsplit
+import httpx
+
 class LLMSafetyJudge:
     def __init__(self, base_url, model, llm_api_key, timeout_seconds=3.0, client=None):
+        is_local = urlsplit(base_url).hostname in {"127.0.0.1", "localhost", "::1"}
         self.client = client or AsyncOpenAI(
-            base_url=base_url, api_key=llm_api_key, max_retries=0
+            base_url=base_url,
+            api_key=llm_api_key,
+            max_retries=0,
+            **(
+                {"http_client": httpx.AsyncClient(trust_env=False)}
+                if is_local
+                else {}
+            ),
         )
         self.model = model
         self.timeout_seconds = timeout_seconds
@@ -92,6 +103,10 @@ class LLMSafetyJudge:
         )
         choice = response.choices[0]
         raw = choice.message.content
+        if isinstance(raw, str):
+            import re
+
+            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
         if (
             choice.finish_reason != "stop"
             or not isinstance(raw, str)

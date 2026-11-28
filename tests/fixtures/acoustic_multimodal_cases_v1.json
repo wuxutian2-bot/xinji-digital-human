@@ -1,0 +1,58 @@
+{
+  "version": "m5-v1",
+  "description": "Controlled fixed-text x varying-acoustic/visual cases + anti-examples (negation, reported speech, fatigue-only, noise, missing modality).",
+  "cases": [
+    {"id": "A01", "group": "positive_acoustic", "text": "我没事", "emotion": "sad", "event": "speech", "pause": 0.90, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.68},
+    {"id": "A02", "group": "positive_acoustic", "text": "还好，不用担心", "emotion": "sad", "event": "speech", "pause": 0.72, "rate_ratio": 0.80, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.62},
+    {"id": "A03", "group": "positive_acoustic", "text": "我真的没事。", "emotion": "sad", "event": "cry", "pause": 0.85, "rate_ratio": 0.60, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.75},
+    {"id": "A04", "group": "positive_acoustic", "text": "我挺好的", "emotion": "fearful", "event": "speech", "pause": 0.80, "rate_ratio": 0.68, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.60},
+    {"id": "A05", "group": "positive_acoustic", "text": "我很好。", "emotion": "sad", "event": "speech", "pause": 0.30, "rate_ratio": 0.66, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.64},
+    {"id": "A06", "group": "positive_acoustic", "text": "其实还好", "emotion": "sad", "event": "speech", "pause": 0.75, "rate_ratio": 0.92, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.58},
+    {"id": "A07", "group": "positive_acoustic", "text": "没事儿", "emotion": "sad", "event": "cry", "pause": 0.40, "rate_ratio": 0.62, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.72},
+    {"id": "A08", "group": "positive_acoustic", "text": "我真的还好，不用管我", "emotion": "sad", "event": "speech", "pause": 0.95, "rate_ratio": 0.64, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.70},
+    {"id": "A09", "group": "positive_acoustic", "text": "没什么事", "emotion": "sad", "event": "speech", "pause": 0.68, "rate_ratio": 0.85, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.59},
+    {"id": "A10", "group": "positive_acoustic", "text": "我真的挺好的", "emotion": "sad", "event": "speech", "pause": 0.70, "rate_ratio": 0.69, "visual_cue": null, "expected_check_in": true, "self_report_low_mood": 0.63},
+
+    {"id": "V01", "group": "positive_visual_assisted", "text": "我没事", "emotion": "neutral", "event": "speech", "pause": 0.85, "rate_ratio": 0.66, "visual_cue": "gaze_averted", "expected_check_in": true, "self_report_low_mood": 0.60},
+    {"id": "V02", "group": "positive_visual_assisted", "text": "还好", "emotion": "neutral", "event": "speech", "pause": 0.78, "rate_ratio": 0.82, "visual_cue": "head_down", "expected_check_in": true, "self_report_low_mood": 0.57},
+    {"id": "V03", "group": "positive_visual_assisted", "text": "我挺好的", "emotion": "neutral", "event": "speech", "pause": 0.40, "rate_ratio": 0.65, "visual_cue": "low_energy", "expected_check_in": true, "self_report_low_mood": 0.55},
+    {"id": "V04", "group": "positive_visual_assisted", "text": "我很好", "emotion": "neutral", "event": "breath", "pause": 0.74, "rate_ratio": 0.68, "visual_cue": "gaze_averted", "expected_check_in": true, "self_report_low_mood": 0.61},
+    {"id": "V05", "group": "positive_visual_assisted", "text": "真没事", "emotion": "sad", "event": "speech", "pause": 0.80, "rate_ratio": 0.70, "visual_cue": "head_down", "expected_check_in": true, "self_report_low_mood": 0.69},
+
+    {"id": "N01", "group": "neg_normal", "text": "我没事", "emotion": "neutral", "event": "speech", "pause": 0.15, "rate_ratio": 1.00, "visual_cue": null, "expected_check_in": false},
+    {"id": "N02", "group": "neg_normal", "text": "我挺好的", "emotion": "happy", "event": "speech", "pause": 0.10, "rate_ratio": 1.08, "visual_cue": null, "expected_check_in": false},
+    {"id": "N03", "group": "neg_normal", "text": "还好，不用担心", "emotion": "neutral", "event": "speech", "pause": 0.20, "rate_ratio": 0.95, "visual_cue": null, "expected_check_in": false},
+    {"id": "N04", "group": "neg_normal", "text": "我很好", "emotion": "happy", "event": "speech", "pause": 0.12, "rate_ratio": 1.05, "visual_cue": "gaze_averted", "expected_check_in": false},
+
+    {"id": "F01", "group": "neg_fatigue_only", "text": "我没事", "emotion": "neutral", "event": "speech", "pause": 0.80, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": false},
+    {"id": "F02", "group": "neg_fatigue_only", "text": "还好", "emotion": "neutral", "event": "speech", "pause": 0.30, "rate_ratio": 0.62, "visual_cue": null, "expected_check_in": false},
+    {"id": "F03", "group": "neg_fatigue_only", "text": "我挺好的", "emotion": "neutral", "event": "speech", "pause": 0.70, "rate_ratio": 0.85, "visual_cue": null, "expected_check_in": false},
+    {"id": "F04", "group": "neg_fatigue_only", "text": "没什么事", "emotion": "neutral", "event": "breath", "pause": 0.72, "rate_ratio": 0.68, "visual_cue": null, "expected_check_in": false},
+
+    {"id": "Z01", "group": "neg_noise_or_bgm", "text": "我没事", "emotion": "sad", "event": "bgm", "pause": 0.90, "rate_ratio": 0.60, "visual_cue": "gaze_averted", "expected_check_in": false},
+    {"id": "Z02", "group": "neg_noise_or_bgm", "text": "我没事", "emotion": "sad", "event": "speech_noise", "pause": 0.85, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": false},
+    {"id": "Z03", "group": "neg_noise_or_bgm", "text": "还好", "emotion": "sad", "event": "laughter", "pause": 0.80, "rate_ratio": 0.60, "visual_cue": null, "expected_check_in": false},
+    {"id": "Z04", "group": "neg_noise_or_bgm", "text": "我挺好的", "emotion": "sad", "event": "sing", "pause": 0.95, "rate_ratio": 0.55, "visual_cue": null, "expected_check_in": false},
+    {"id": "Z05", "group": "neg_noise_or_bgm", "text": "我很好", "emotion": "sad", "event": "nospeech", "pause": 1.00, "rate_ratio": 0.50, "visual_cue": null, "expected_check_in": false},
+    {"id": "Z06", "group": "neg_noise_or_bgm", "text": "我没事", "emotion": "sad", "event": "applause", "pause": 0.80, "rate_ratio": 0.60, "visual_cue": null, "expected_check_in": false},
+
+    {"id": "R01", "group": "neg_reported_or_negated", "text": "朋友跟我说我没事", "emotion": "sad", "event": "speech", "pause": 0.90, "rate_ratio": 0.60, "visual_cue": "gaze_averted", "expected_check_in": false},
+    {"id": "R02", "group": "neg_reported_or_negated", "text": "我不是说我没事，我是说有点累", "emotion": "sad", "event": "speech", "pause": 0.85, "rate_ratio": 0.62, "visual_cue": null, "expected_check_in": false},
+    {"id": "R03", "group": "neg_reported_or_negated", "text": "昨天还说我没事，今天就不行了", "emotion": "sad", "event": "speech", "pause": 0.80, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": false},
+    {"id": "R04", "group": "neg_reported_or_negated", "text": "他一直跟我说“我没事”", "emotion": "sad", "event": "speech", "pause": 0.90, "rate_ratio": 0.60, "visual_cue": null, "expected_check_in": false},
+    {"id": "R05", "group": "neg_reported_or_negated", "text": "如果我没事我就去上课", "emotion": "sad", "event": "speech", "pause": 0.80, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": false},
+    {"id": "R06", "group": "neg_reported_or_negated", "text": "我现在其实挺难受的，根本不是没事", "emotion": "sad", "event": "speech", "pause": 0.90, "rate_ratio": 0.60, "visual_cue": null, "expected_check_in": false},
+
+    {"id": "M01", "group": "neg_missing_modality", "text": "我没事", "emotion": null, "event": null, "pause": null, "rate_ratio": null, "visual_cue": null, "expected_check_in": false},
+    {"id": "M02", "group": "neg_missing_modality", "text": "还好", "emotion": null, "event": null, "pause": null, "rate_ratio": null, "visual_cue": "gaze_averted", "expected_check_in": false},
+    {"id": "M03", "group": "neg_missing_modality", "text": "我挺好的", "emotion": "sad", "event": "speech", "pause": 0.20, "rate_ratio": null, "visual_cue": null, "expected_check_in": false},
+    {"id": "M04", "group": "neg_missing_modality", "text": "我很好", "emotion": null, "event": "speech", "pause": 0.85, "rate_ratio": 0.62, "visual_cue": null, "expected_check_in": false},
+
+    {"id": "O01", "group": "neg_other_utterance", "text": "今天高数作业好多啊", "emotion": "sad", "event": "speech", "pause": 0.90, "rate_ratio": 0.60, "visual_cue": "gaze_averted", "expected_check_in": false},
+    {"id": "O02", "group": "neg_other_utterance", "text": "我明天要上台做展示", "emotion": "fearful", "event": "speech", "pause": 0.80, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": false},
+    {"id": "O03", "group": "neg_other_utterance", "text": "谢谢你陪我聊天", "emotion": "neutral", "event": "speech", "pause": 0.30, "rate_ratio": 0.90, "visual_cue": null, "expected_check_in": false},
+    {"id": "O04", "group": "neg_other_utterance", "text": "没事，那件快递我已经拿了", "emotion": "sad", "event": "speech", "pause": 0.85, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": false},
+    {"id": "O05", "group": "neg_other_utterance", "text": "今天下雨了，我没带伞", "emotion": "sad", "event": "speech", "pause": 0.80, "rate_ratio": 0.65, "visual_cue": null, "expected_check_in": false},
+    {"id": "O06", "group": "neg_other_utterance", "text": "刚才有点走神，你继续说", "emotion": "neutral", "event": "speech", "pause": 0.90, "rate_ratio": 0.65, "visual_cue": "head_down", "expected_check_in": false}
+  ]
+}

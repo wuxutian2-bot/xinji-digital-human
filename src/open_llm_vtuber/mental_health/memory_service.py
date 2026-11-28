@@ -84,7 +84,10 @@ class JsonlPsychologicalMemoryService:
 
 
 def format_memory_context(
-    current: PsychologicalState, recent: list[PsychologicalState], trend=None
+    current: PsychologicalState,
+    recent: list[PsychologicalState],
+    trend=None,
+    recalled_episodes: list[dict] | None = None,
 ) -> str:
     """Create compact model context without exposing raw user messages."""
     dimensions = ", ".join(
@@ -132,5 +135,33 @@ def format_memory_context(
             + json.dumps(
                 trend_for_model(trend.model_dump(mode="json")), ensure_ascii=False
             )
+        )
+    if recalled_episodes:
+        compact_eps = [
+            {
+                "id": ep["id"],
+                "scene": ep.get("scene"),
+                "event_summary": ep.get("event_summary"),
+                "user_quote": ep.get("user_quote"),
+                "cognitive_pattern": ep.get("cognitive_pattern"),
+                "coping_method": ep.get("coping_method"),
+                **(
+                    {
+                        "score_dimension": ep["score_dimension"],
+                        "before_score": ep["before_score"],
+                        "after_score": ep["after_score"],
+                        "score_diff": ep["score_diff"],
+                    }
+                    if ep.get("score_diff") is not None
+                    else {}
+                ),
+                "provenance": ep.get("provenance"),
+            }
+            for ep in recalled_episodes
+        ]
+        lines.append(
+            "Verified personal episodic memories (cite gently only if relevant; "
+            "never invent score changes if score_diff is absent; frame any cognitive_pattern as tentative): "
+            + json.dumps(compact_eps, ensure_ascii=False)
         )
     return "\n".join(lines)

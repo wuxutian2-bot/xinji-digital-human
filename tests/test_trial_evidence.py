@@ -16,6 +16,8 @@ class TrialEvidenceTests(unittest.TestCase):
         )
         self.assertEqual(report["visited"], 0)
         self.assertIsNone(report["ratings"]["被理解感"]["mean"])
+        self.assertIsNone(report["sus"]["mean"])
+        self.assertEqual(report["retention"]["day7"]["denominator"], 0)
 
     def test_missing_negative_and_assisted_remain_visible(self):
         person = module.Participant(
@@ -37,9 +39,29 @@ class TrialEvidenceTests(unittest.TestCase):
             dict(participants=[{"id": "P01"}, {"id": "P01"}]),
             dict(participants=[{"id": "P01", "visited": True}]),
             dict(participants=[{"id": "P01", "returned": True}]),
+            dict(participants=[{"id": "P01", "visited": True, "adult_confirmed": True, "consent": True, "day7_returned": True}]),
         ]:
             with self.assertRaises(ValueError):
                 module.Study(version="test", **values)
+
+    def test_sus_retention_and_paired_error_recalculation(self):
+        rehearsal_path = Path(__file__).resolve().parents[1] / "work/m8_rehearsal/synthetic_rehearsal.json"
+        study = module.RehearsalStudy.model_validate_json(rehearsal_path.read_text(encoding="utf-8"))
+        report = module.summarize(study)
+        self.assertTrue(report["synthetic"])
+        self.assertEqual(report["visited"], 3)
+        self.assertEqual(report["withdrawn"], 1)
+        # P01 SUS = (3+3+3+3+3 + 3+3+3+3+3)*2.5 = 75.0; P02 SUS = (4+4+4+3+3 + 3+3+4+4+3)*2.5 = 87.5; P03 excluded
+        self.assertEqual(report["sus"]["complete_n"], 2)
+        self.assertEqual(report["sus"]["incomplete_excluded"], 1)
+        self.assertEqual(report["sus"]["mean"], 81.25)
+        self.assertEqual(report["retention"]["day7"]["numerator"], 1)
+        self.assertEqual(report["retention"]["day7"]["denominator"], 2)
+        self.assertEqual(report["retention"]["day14"]["numerator"], 1)
+        self.assertEqual(report["retention"]["day14"]["denominator"], 1)
+        self.assertEqual(report["paired_error"]["stress"]["n"], 2)
+        self.assertAlmostEqual(report["paired_error"]["stress"]["mae"], 0.085, places=4)
+        self.assertEqual(report["route_counts"], {"local": 10, "cloud": 2})
 
 
 if __name__ == "__main__":

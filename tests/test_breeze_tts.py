@@ -267,7 +267,9 @@ class VoiceRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.client.aclose)
 
     async def consent(self):
-        await self.client.put("/consent", json={"accepted": True})
+        await self.client.put(
+            "/consent", json={"accepted": True, "adult_confirmed": True}
+        )
 
     async def test_consent_validation_and_unavailable_fallback(self):
         for path, method, body in (
@@ -442,3 +444,130 @@ class VoiceRoutesTests(unittest.IsolatedAsyncioTestCase):
             ).status_code,
             200,
         )
+
+    async def test_streaming_chunks_ordering_and_interrupt_recovery(self):
+        long_pcm = b"\x01\x00" * 30000  # 60,000 bytes (> 19200 + 24000)
+
+        def stream_handler(request):
+            if request.url.path == "/health":
+                return httpx.Response(200, json={"status": "ok"})
+            return httpx.Response(200, content=long_pcm)
+
+        engine = TTSEngine(
+            "gentle",
+            stream_chunks=True,
+            first_chunk_bytes=19200,
+            chunk_bytes=24000,
+            transport=httpx.MockTransport(stream_handler),
+        )
+        chunks = []
+        async for idx, wav_bytes in engine.async_stream_wav_chunks("流式分块测试"):
+            chunks.append((idx, len(wav_bytes)))
+        self.assertEqual([c[0] for c in chunks], [0, 1, 2])
+        self.assertEqual(chunks[0][1], 44 + 19200)
+        self.assertEqual(chunks[1][1], 44 + 24000)
+        self.assertEqual(chunks[2][1], 44 + (60000 - 19200 - 24000))
+
+        # Test TTSTaskManager ordered delivery + mid-stream interrupt + next-turn recovery
+        manager = TTSTaskManager()
+        import json
+        sent = []
+
+        async def ws_send(raw):
+            sent.append(raw)
+
+        from open_llm_vtuber.agent.output_types import DisplayText
+
+        await manager.speak(
+            "第一句测试",
+            DisplayText(text="第一句测试", name="Mao", avatar=""),
+            None,
+            None,
+            engine,
+            ws_send,
+        )
+        await manager.wait_for_completion()
+        self.assertEqual(len(sent), 3)
+        # Interrupt and recover
+        sent.clear()
+        await manager.speak(
+            "被打断的句子",
+            DisplayText(text="被打断的句子", name="Mao", avatar=""),
+            None,
+            None,
+            engine,
+            ws_send,
+        )
+        manager.clear()
+        sent.clear()
+        await manager.speak(
+            "恢复后的句子",
+            DisplayText(text="恢复后的句子", name="Mao", avatar=""),
+            None,
+            None,
+            engine,
+            ws_send,
+        )
+        await manager.wait_for_completion()
+        self.assertEqual(len(sent), 3)
+
+    async def test_tts_manager_midstream_error_does_not_deadlock(self):
+        class _MidstreamFailEngine:
+            stream_chunks = True
+
+            def _save(self, wav_bytes, name):
+                p = Path("cache") / f"{name}.wav"
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(wav_bytes)
+                return str(p)
+
+            def remove_file(self, path):
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+            async def async_stream_wav_chunks(self, text, **kwargs):
+                import io, wave
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(24000)
+                    w.writeframes(b"\x00\x00" * 2400)
+                wav_bytes = buf.getvalue()
+                if "失败" in text:
+                    yield 0, wav_bytes
+                    yield 1, wav_bytes
+                    raise RuntimeError("midstream connection drop")
+                yield 0, wav_bytes
+
+        engine = _MidstreamFailEngine()
+        manager = TTSTaskManager()
+        import json
+        sent = []
+
+        async def ws_send(raw):
+            sent.append(json.loads(raw))
+
+        from open_llm_vtuber.agent.output_types import DisplayText
+
+        await manager.speak(
+            "失败的句子",
+            DisplayText(text="失败的句子", name="Mao", avatar=""),
+            None,
+            None,
+            engine,
+            ws_send,
+        )
+        await manager.speak(
+            "后续正常句子",
+            DisplayText(text="后续正常句子", name="Mao", avatar=""),
+            None,
+            None,
+            engine,
+            ws_send,
+        )
+        await asyncio.wait_for(manager.wait_for_completion(), timeout=3.0)
+        self.assertTrue(any(m.get("tts_error") for m in sent))
+        self.assertTrue(any("后续正常句子" in (m.get("display_text") or {}).get("text", "") for m in sent))

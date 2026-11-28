@@ -1,4 +1,20 @@
 export type Mode = "listen" | "clarify" | "solve" | null;
+export interface EpisodeItem {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  scene: "speaking" | "study" | "relationships" | "daily" | "general";
+  event_summary: string;
+  user_quote: string;
+  cognitive_pattern?: string | null;
+  emotion_dimensions: Dimension[];
+  coping_method?: string | null;
+  score_dimension?: Dimension | null;
+  before_score?: number | null;
+  after_score?: number | null;
+  score_diff?: number | null;
+  provenance?: { source_type?: string; source_id?: string; recorded_at?: string };
+}
 export interface VoiceStatus {
   available: boolean;
   preference: {
@@ -231,7 +247,16 @@ export interface Profile {
   label: string;
   trial_mode: boolean;
   synthetic_demo: boolean;
-  consent: { accepted: boolean; retain_conversation: boolean } | null;
+  consent: {
+    accepted: boolean;
+    adult_confirmed?: boolean;
+    retain_conversation: boolean;
+    allow_cloud_processing?: boolean;
+    consent_version?: string;
+  } | null;
+  adult_confirmed?: boolean;
+  can_participate?: boolean;
+  allow_cloud_processing?: boolean;
 }
 export const strategyLabels: Record<string, string> = {
   supportive_listening: "支持性倾听",

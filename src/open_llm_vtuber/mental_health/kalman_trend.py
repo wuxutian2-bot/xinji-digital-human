@@ -19,6 +19,10 @@ class KalmanSettings(BaseModel):
     report_variance: float = Field(0.01, ge=0.0001, le=1)
     process_variance: float = Field(0.008, ge=0.0001, le=1)
     cusum_limit: float = Field(4.0, gt=0, le=50)
+    enable_cross_dimension: bool = True
+    transition_ridge: float = Field(0.25, ge=0.01, le=10.0)
+    transition_prior_diag: float = Field(0.85, ge=0.1, le=0.99)
+    alert_mode: Literal["cusum", "none"] = "cusum"
 
 
 class FilterPoint(BaseModel):
@@ -45,9 +49,16 @@ class KalmanTrend(BaseModel):
     transition: list[list[float]]
 
 
-def fit_transition(pairs, size):
+def fit_transition(
+    pairs,
+    size,
+    *,
+    enable_cross_dimension: bool = True,
+    transition_ridge: float = 0.25,
+    transition_prior_diag: float = 0.85,
+):
     """Ridge regression toward persistence, using only adjacent direct observations."""
-    prior = np.eye(size) * 0.85
+    prior = np.eye(size) * transition_prior_diag
     if len(pairs) < 12:
         return prior
     lag, current = np.asarray(pairs).transpose(1, 0, 2)
@@ -55,14 +66,18 @@ def fit_transition(pairs, size):
     for i in range(size):
         rows = np.isfinite(current[:, i])
         x, y = lag[rows], current[rows, i]
-        columns = np.sum(np.isfinite(x), axis=0) >= 12
+        if enable_cross_dimension:
+            columns = np.sum(np.isfinite(x), axis=0) >= 12
+        else:
+            columns = np.zeros(size, dtype=bool)
+            columns[i] = np.sum(np.isfinite(x[:, i])) >= 12
         if not columns.any():
             continue
         x = x[:, columns]
         # Missing predictors contribute zero deviation from their paired-day mean.
         x = np.nan_to_num(x - np.nanmean(x, axis=0))
         y = y - y.mean()
-        ridge = 0.25 * np.eye(x.shape[1])
+        ridge = transition_ridge * np.eye(x.shape[1])
         transition[i, columns] = np.linalg.solve(
             x.T @ x + ridge, x.T @ y + ridge @ prior[i, columns]
         )
@@ -141,7 +156,7 @@ def filter_history(
     )
     window = today - timedelta(days=13)
     identity = np.eye(size)
-    transition = 0.85 * identity
+    transition = options.transition_prior_diag * identity
     mean = np.full(size, 0.5)
     cov = identity * 0.25
     process = identity * options.process_variance
@@ -197,11 +212,22 @@ def filter_history(
         counts[mask] += 1
         if np.any(np.isfinite(previous)) and mask.any():
             pairs.append((previous, direct))
-            transition = fit_transition(pairs, size)
+            transition = fit_transition(
+                pairs,
+                size,
+                enable_cross_dimension=options.enable_cross_dimension,
+                transition_ridge=options.transition_ridge,
+                transition_prior_diag=options.transition_prior_diag,
+            )
         previous = direct
     for dim, last_day in last.items():
         summarize_dimension(
-            metrics[dim], today, last_day, alerts[dim], minimum_days, stale_days
+            metrics[dim],
+            today,
+            last_day,
+            alerts[dim] if options.alert_mode == "cusum" else None,
+            minimum_days,
+            stale_days,
         )
     return KalmanTrend(
         dimensions=metrics,

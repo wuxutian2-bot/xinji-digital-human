@@ -1,3 +1,5 @@
+from hashlib import sha256
+import json
 from typing import Literal, Optional, Type
 
 from loguru import logger
@@ -152,7 +154,7 @@ class AgentFactory:
                         timeout_seconds=safety_settings.get("timeout_seconds", 3.0),
                     ),
                 )
-            return MentalHealthAgent(
+            agent = MentalHealthAgent(
                 dialogue_client=dialogue_client,
                 decision_client=decision_client,
                 safety_guard=safety_guard,
@@ -166,6 +168,10 @@ class AgentFactory:
                 interrupt_method=interrupt_method,
                 expression_enabled=settings.get("expression_enabled", True),
                 streaming_output=settings.get("streaming_output", True),
+                multimodal_nudge_enabled=settings.get("multimodal_nudge_enabled", False),
+                clarification_semantic_fallback=settings.get(
+                    "clarification_semantic_fallback", False
+                ),
                 supported_voice_controls=kwargs.get(
                     "tts_supported_controls", frozenset()
                 ),
@@ -175,6 +181,34 @@ class AgentFactory:
                 != "frontend",
                 decision_protocol_version=decision_settings.get("protocol_version", 2),
             )
+            trend_cfg = memory_settings.get("trend") or {}
+            daily_v3_cfg = trend_cfg.get("daily_v3") or {}
+            summary_payload = {
+                "dialogue_model": dialogue_settings.get("model"),
+                "dialogue_base_url": dialogue_settings.get("base_url"),
+                "estimator": settings.get("estimator", "rule"),
+                "onnx_loaded": getattr(estimator, "is_ready", None),
+                "context_version": settings.get("context_version", 1),
+                "safety_l2_enabled": bool(safety_settings.get("enabled", False)),
+                "safety_l2_shared_endpoint": bool(
+                    safety_settings.get("enabled", False)
+                    and not safety_settings.get("connection")
+                ),
+                "trend_version": trend_cfg.get("version", "rolling_v1"),
+                "trend_method": daily_v3_cfg.get("method")
+                if trend_cfg.get("version") == "daily_v3"
+                else None,
+                "memory_mode": memory_settings.get("mode", "history"),
+            }
+            summary_payload["config_digest"] = sha256(
+                json.dumps(summary_payload, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:12]
+            agent.runtime_summary = summary_payload
+            logger.info(
+                "MentalHealthAgent runtime summary: {}",
+                json.dumps(summary_payload, ensure_ascii=False),
+            )
+            return agent
 
         if conversation_agent_choice == "basic_memory_agent":
             # Get the LLM provider choice from agent settings

@@ -63,9 +63,38 @@ class PersonalExperience(StrictBody):
     scene: Literal["speaking", "study", "relationships", "daily", "general"]
 
 
+class EpisodeCreate(StrictBody):
+    scene: Literal["speaking", "study", "relationships", "daily", "general"] = "general"
+    event_summary: str = Field(min_length=1, max_length=300)
+    user_quote: str = Field(min_length=1, max_length=500)
+    cognitive_pattern: str | None = Field(default=None, max_length=120)
+    emotion_dimensions: list[DimensionName] = Field(default_factory=list)
+    coping_method: str | None = Field(default=None, max_length=300)
+    action_id: str | None = Field(default=None, max_length=64)
+    before_record_id: str | None = Field(default=None, max_length=64)
+    after_record_id: str | None = Field(default=None, max_length=64)
+
+
+class EpisodeUpdate(StrictBody):
+    scene: Literal["speaking", "study", "relationships", "daily", "general"] | None = None
+    event_summary: str | None = Field(default=None, min_length=1, max_length=300)
+    user_quote: str | None = Field(default=None, min_length=1, max_length=500)
+    cognitive_pattern: str | None = Field(default=None, max_length=120)
+    emotion_dimensions: list[DimensionName] | None = None
+    coping_method: str | None = Field(default=None, max_length=300)
+
+
 class Consent(StrictBody):
     accepted: bool
     retain_conversation: bool = False
+    adult_confirmed: bool = False
+    allow_cloud_processing: bool = False
+    consent_version: str = Field("trial-v2", min_length=1, max_length=32)
+
+
+class PairedReport(UserStateReport):
+    paired_turn_id: str | None = Field(default=None, min_length=1, max_length=64)
+    model_version: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ExperienceEvent(StrictBody):
@@ -190,10 +219,11 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
 
     def writable_store():
         s = store()
-        if context.system_config.trial_mode and not (
-            s.get("consent", "current") or {}
-        ).get("accepted"):
-            raise HTTPException(403, "请先阅读体验说明并选择是否参加。")
+        if (
+            context.system_config.trial_mode
+            and not s.effective_consent()["can_participate"]
+        ):
+            raise HTTPException(403, "请先阅读体验说明、确认已成年并选择是否参加。")
         return s
 
     @router.get("/profile")
@@ -202,11 +232,18 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
         s = store()
         system = context.system_config
         user = current_user.get()
+        consent_data = s.get("consent", "current")
+        eff = s.effective_consent()
         return {
             "label": user.display_name if user else system.trial_label,
             "trial_mode": system.trial_mode,
             "synthetic_demo": system.synthetic_demo,
-            "consent": s.get("consent", "current"),
+            "consent": consent_data,
+            "effective_consent": eff,
+            "adult_confirmed": eff["adult_confirmed"],
+            "can_participate": eff["can_participate"],
+            "allow_cloud_processing": eff["allow_cloud_processing"],
+            "local_queue_supported": True,
             "multi_user": user is not None,
             **(
                 {"user_id": user.id, "username": user.username} if user else {}
@@ -216,7 +253,9 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
     @router.put("/consent")
     def consent(body: Consent):
         s = store()
-        body.retain_conversation = body.accepted and body.retain_conversation
+        can_participate = body.accepted and body.adult_confirmed
+        body.retain_conversation = can_participate and body.retain_conversation
+        body.allow_cloud_processing = can_participate and body.allow_cloud_processing
         result = s.put(
             "consent", "current", {**body.model_dump(), "timestamp": utc_now()}
         )
@@ -289,6 +328,58 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
         record_id = await s.memory.append("manual:self-report", body.to_state())
         s.event("self_report_created")
         return {"id": record_id}
+
+    @router.post("/paired-reports", status_code=201)
+    async def paired_report(body: PairedReport):
+        """Capture blind self-report paired with pre-fusion system estimate snapshot."""
+        if body.timestamp > datetime.now(timezone.utc):
+            raise HTTPException(422, "记录时间不能晚于现在。")
+        s = writable_store()
+        turn = s.get("turn", body.paired_turn_id) if body.paired_turn_id else None
+        if body.paired_turn_id and not turn:
+            raise HTTPException(404, "未找到对应的系统估计轮次。")
+        if turn is None:
+            turns = s.turns(limit=1)
+            turn = turns[0] if turns else None
+        target_turn_id = turn.get("id") if turn else None
+        if target_turn_id:
+            existing_pairs = s.list("paired_report", limit=1000)
+            if any(p.get("turn_id") == target_turn_id for p in existing_pairs):
+                raise HTTPException(409, "该轮次已提交过盲评自报。")
+        pre_fusion_system = None
+        system_version = body.model_version
+        system_timestamp = None
+        if turn:
+            est = turn.get("state_estimate") or {}
+            pre_fusion_system = {
+                dim: est.get("emotion", {}).get(dim)
+                for dim in DIMENSIONS
+                if dim in (est.get("observed_dimensions") or [])
+            }
+            system_version = system_version or est.get("estimator_source") or "unknown"
+            system_timestamp = turn.get("timestamp")
+        pairing_status = "paired" if pre_fusion_system else "missing_system_estimate"
+        record_id = await s.memory.append("manual:paired-self-report", body.to_state())
+        pair_payload = {
+            "id": record_id,
+            "turn_id": target_turn_id,
+            "system_timestamp": system_timestamp,
+            "self_report_timestamp": body.timestamp.isoformat(),
+            "model_version": system_version or "unknown",
+            "pre_fusion_system_scores": pre_fusion_system or {},
+            "self_report_scores": {
+                dim: val for dim, val in body.emotion.items() if val is not None
+            },
+            "blind_collected": True,
+            "pairing_status": pairing_status,
+        }
+        s.put("paired_report", record_id, pair_payload)
+        s.event("self_report_created")
+        return {"id": record_id, "paired": pair_payload}
+
+    @router.get("/paired-reports")
+    def list_paired_reports(limit: int = Query(100, ge=1, le=1000)):
+        return store().list("paired_report", limit=limit)
 
     @router.patch("/states/{record_id}")
     def correct(record_id: str, body: Correction):
@@ -415,5 +506,41 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
     @router.post("/events", status_code=201)
     def event(body: ExperienceEvent):
         return writable_store().event(**body.model_dump())
+
+    @router.get("/episodes")
+    def list_episodes(limit: int = Query(100, ge=1, le=1000)):
+        return store().list_episodes(limit=limit)
+
+    @router.post("/episodes", status_code=201)
+    def create_episode(body: EpisodeCreate):
+        s = writable_store()
+        ep = s.create_episode(
+            **body.model_dump(),
+            synthetic=context.system_config.synthetic_demo,
+        )
+        s.event("episode_created")
+        return ep
+
+    @router.patch("/episodes/{episode_id}")
+    def update_episode(episode_id: str, body: EpisodeUpdate):
+        s = writable_store()
+        changes = body.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(422, "请至少提供一项要修改的情景记忆内容。")
+        updated = s.update_episode(episode_id, changes)
+        if updated is None:
+            raise HTTPException(404, "当前档案中没有这条情景记忆。")
+        s.invalidate_snapshots()
+        s.event("episode_updated")
+        return updated
+
+    @router.delete("/episodes/{episode_id}")
+    def delete_episode(episode_id: str):
+        s = store()
+        if not s.delete_episode(episode_id):
+            raise HTTPException(404, "当前档案中没有这条情景记忆。")
+        s.invalidate_snapshots()
+        s.event("episode_deleted")
+        return {"ok": True}
 
     return router

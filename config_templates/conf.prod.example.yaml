@@ -1,0 +1,119 @@
+# 心迹｜公网双模式生产配置模板（脱敏）
+# 说明：
+# 1. 优先路由至本地 RTX 5060（127.0.0.1:8000 ORPO 与 127.0.0.1:8080 Breeze-TTS），受单并发保护；
+# 2. 本地离线、超时或并发已满时，仅在用户已同意云端处理的前提下自动降级至 DeepSeek + Edge TTS；
+# 3. 真实密钥请通过环境变量（如 DEEPSEEK_API_KEY）注入，切勿提交真实密钥至 Git。
+
+system_config:
+  conf_version: 'v1.2.1'
+  host: '127.0.0.1'
+  port: 12393
+  config_alts_dir: 'characters'
+  tool_prompts:
+    live2d_expression_prompt: 'live2d_expression_prompt'
+  frontend_dir: 'frontend-src/dist/web'
+  enable_proxy: false
+  trial_mode: false
+  allowed_origins:
+    - 'https://your-domain.example.com'
+
+character_config:
+  conf_name: 'mental_health_prod'
+  conf_uid: 'mental_health_prod_001'
+  live2d_model_name: 'mao_pro'
+  character_name: 'Mao'
+  avatar: 'mao.png'
+  human_name: 'Human'
+  persona_prompt: |
+    你是一名温和、尊重且善于倾听的心理健康支持型数字人。
+    你的职责是提供情绪支持、帮助用户梳理感受并鼓励适当的现实支持。
+    不进行医疗诊断，不替代医生、心理咨询师或紧急救援服务。
+    回答使用自然、简洁的中文，遇到高风险情况时优先关注用户的即时安全。
+
+  agent_config:
+    conversation_agent_choice: 'mental_health_agent'
+    llm_configs: {}
+    agent_settings:
+      mental_health_agent:
+        estimator: 'onnx'
+        estimator_model_dir: 'models/state_intent_onnx'
+        estimator_quantized: false
+        context_version: 2
+        streaming_output: true
+        expression_enabled: true
+        faster_first_response: true
+        segment_method: 'pysbd'
+        dialogue:
+          base_url: 'http://127.0.0.1:8000/v1'
+          llm_api_key: '${LOCAL_ORPO_API_KEY}'
+          model: 'mental-health-orpo'
+          temperature: 0.7
+          interrupt_method: 'user'
+          probe_timeout_seconds: 1.5
+          max_local_concurrency: 1
+          fallback:
+            base_url: 'https://api.deepseek.com/v1'
+            llm_api_key: '${DEEPSEEK_API_KEY}'
+            model: 'deepseek-chat'
+            temperature: 0.7
+        decision:
+          enabled: false
+        memory:
+          enabled: true
+          mode: 'multi_user'
+          sqlite_path: 'mental_health_memory/states.sqlite3'
+          storage_path: 'mental_health_memory/psychological_state.jsonl'
+          recent_limit: 5
+          trend:
+            version: 'daily_v3'
+            timezone: 'Asia/Shanghai'
+            min_observed_days: 3
+            min_topic_days: 3
+            stale_after_days: 7
+            daily_v3:
+              method: 'kalman'
+              kalman:
+                history_days: 90
+                system_variance: 0.04
+                report_variance: 0.01
+                process_variance: 0.015
+                transition_ridge: 0.75
+                cusum_limit: 3.2
+                enable_cross_dimension: true
+
+  asr_config:
+    enabled: true
+    asr_model: 'sherpa_onnx_asr'
+    sherpa_onnx_asr:
+      model_type: 'sense_voice'
+      sense_voice: './models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx'
+      tokens: './models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/tokens.txt'
+      num_threads: 4
+      use_itn: true
+      provider: 'cpu'
+
+  tts_config:
+    tts_model: 'breeze_tts'
+    breeze_tts:
+      base_url: 'http://127.0.0.1:8080'
+      voice_id: 'xinji_bright'
+      base_instruction: '自然清晰、轻松亲切的中文陪伴者，保持参考音色'
+      cfg_scale: 1.0
+      seed: 42
+      timeout: 60
+      max_concurrency: 1
+      voices_dir: null
+      fallback_edge_voice: 'zh-CN-XiaoxiaoNeural'
+
+  vad_config:
+    vad_model: null
+
+  tts_preprocessor_config:
+    remove_special_char: true
+    ignore_brackets: true
+    ignore_parentheses: true
+    ignore_asterisks: true
+    ignore_angle_brackets: true
+    translator_config:
+      translate_audio: false
+      translate_provider: 'deeplx'

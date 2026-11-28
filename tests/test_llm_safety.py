@@ -208,6 +208,10 @@ class JudgeTests(IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.judge.judge("虚构")
 
+        self.response("<think>分析：用户存在间接自伤风险</think>\n" + good)
+        verdict = await self.judge.judge("虚构")
+        self.assertEqual(verdict.risk, "high")
+
     def test_config_defaults_and_timeout_validation(self):
         connection = dict(
             base_url="http://localhost/v1", model="test", llm_api_key="unused"

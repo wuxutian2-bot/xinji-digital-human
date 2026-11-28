@@ -158,3 +158,22 @@ class KalmanTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await other.retrieve_trend(TODAY)).insufficient_data)
             memory.delete(record_id=record_id)
             self.assertTrue((await memory.retrieve_trend(TODAY)).insufficient_data)
+
+    def test_diagonal_only_disables_cross_dimension_coefficients(self):
+        rng = Random(83)
+        scores = [rng.choice((0.1, 0.9)) for _ in range(54)]
+        rows = [
+            row(53 - i, stress=scores[i], anxiety=scores[i - 1]) for i in range(1, 54)
+        ]
+        diag_settings = TrendSettings(
+            version="daily_v3",
+            daily_v3={
+                "method": "kalman",
+                "kalman": {"enable_cross_dimension": False, "alert_mode": "none"},
+            },
+        )
+        result = calculate(rows, settings=diag_settings)
+        # Off-diagonal terms remain strictly 0 when cross-dimension transition is disabled
+        self.assertEqual(result.fusion.transition[1][0], 0.0)
+        self.assertEqual(result.fusion.transition[0][1], 0.0)
+        self.assertIsNone(result.fusion.dimensions["stress"].alert)

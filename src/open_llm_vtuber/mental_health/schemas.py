@@ -321,7 +321,7 @@ class PsychologicalState(BaseModel):
         default_factory=dict
     )
     topics_source: ObservationSource | None = None
-    confidence: Literal["unknown", "low", "user_reported"] = "unknown"
+    confidence: Literal["unknown", "low", "medium", "user_reported"] = "unknown"
     observed_dimensions: list[Literal["stress", "anxiety", "low_mood"]] = Field(
         default_factory=list
     )

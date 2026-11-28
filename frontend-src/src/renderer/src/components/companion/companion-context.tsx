@@ -11,6 +11,7 @@ import { useChatHistory } from "@/context/chat-history-context";
 import { wsService } from "@/services/websocket-service";
 import type {
   ActionItem,
+  EpisodeItem,
   Mode,
   PersonalExperience,
   Profile,
@@ -39,6 +40,7 @@ interface CompanionContextValue {
   turns: Turn[];
   actions: ActionItem[];
   experiences: PersonalExperience[];
+  episodes: EpisodeItem[];
   mode: Mode;
   tab: Tab;
   open: boolean;
@@ -82,6 +84,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [actions, setActions] = useState<ActionItem[]>([]);
   const [experiences, setExperiences] = useState<PersonalExperience[]>([]);
+  const [episodes, setEpisodes] = useState<EpisodeItem[]>([]);
   const [mode, setMode] = useState<Mode>(null);
   const [demoView] = useState(
     () => new URLSearchParams(window.location.search).get("view") === "demo",
@@ -128,13 +131,14 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
     }
     setLoading(true);
     try {
-      const [p, r, t, ts, a, e, v] = await Promise.all([
+      const [p, r, t, ts, a, e, eps, v] = await Promise.all([
         api<Profile>("/profile"),
         api<StateRecord[]>("/states"),
         api<{ trend: Trend; review: string[] }>("/trend"),
         api<Turn[]>("/turns"),
         api<ActionItem[]>("/actions"),
         api<PersonalExperience[]>("/experiences"),
+        api<EpisodeItem[]>("/episodes").catch(() => []),
         api<VoiceStatus>("/voice").catch(() => null),
       ]);
       if (revision !== generation.current) return;
@@ -146,6 +150,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
       setTurns(ts);
       setActions(a);
       setExperiences(e);
+      setEpisodes(eps);
       setError("");
     } catch (e) {
       if (revision === generation.current)
@@ -233,6 +238,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
         setTrend(null);
         setActions([]);
         setExperiences([]);
+        setEpisodes([]);
       }
     });
     return () => {
@@ -324,6 +330,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
         turns,
         actions,
         experiences,
+        episodes,
         mode,
         tab,
         open,

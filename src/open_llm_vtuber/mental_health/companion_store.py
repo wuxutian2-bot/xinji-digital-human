@@ -1,11 +1,14 @@
 """Local, user-bound product records. Never a public authentication boundary."""
 
+from __future__ import annotations
+
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from uuid import uuid4
 
 from .adaptive_policy import SupportActorCritic, context_key, plan_action
+from .episodic_memory import score_episode_relevance
 from .schemas import UserStateReport
 from .sqlite_memory import SqlitePsychologicalMemoryService
 
@@ -54,6 +57,28 @@ class CompanionStore:
                 (self.user_id, kind, limit),
             ).fetchall()
         return [json.loads(r[0]) for r in rows]
+
+    def effective_consent(self) -> dict[str, bool]:
+        raw = self.get("consent", "current")
+        if not isinstance(raw, dict):
+            return {
+                "accepted": False,
+                "adult_confirmed": False,
+                "retain_conversation": False,
+                "allow_cloud_processing": False,
+                "can_participate": False,
+            }
+        accepted = bool(raw.get("accepted"))
+        adult_confirmed = bool(raw.get("adult_confirmed"))
+        can_participate = accepted and adult_confirmed
+        return {
+            "accepted": accepted,
+            "adult_confirmed": adult_confirmed,
+            "retain_conversation": can_participate and bool(raw.get("retain_conversation")),
+            "allow_cloud_processing": can_participate
+            and bool(raw.get("allow_cloud_processing")),
+            "can_participate": can_participate,
+        }
 
     def update_turn(self, turn_id, **changes):
         # Transactions prevent playback/feedback from overwriting each other.
@@ -437,10 +462,10 @@ class CompanionStore:
             ).fetchall()
             item_rows = db.execute(
                 "SELECT kind,id,payload FROM companion_items WHERE user_id=? "
-                "AND kind IN ('turn','action','experience','playback','voice_preference') ORDER BY rowid DESC",
+                "AND kind IN ('turn','action','experience','playback','voice_preference','episode','paired_report') ORDER BY rowid DESC",
                 (self.user_id,),
             ).fetchall()
-        turns, actions, experiences, receipts = [], [], [], {}
+        turns, actions, experiences, episodes, paired_reports, receipts = [], [], [], [], [], {}
         voice_preference = None
         for row in item_rows:
             payload = json.loads(row["payload"])
@@ -450,6 +475,10 @@ class CompanionStore:
                 actions.append(payload)
             elif row["kind"] == "experience":
                 experiences.append(payload)
+            elif row["kind"] == "episode":
+                episodes.append(payload)
+            elif row["kind"] == "paired_report":
+                paired_reports.append(payload)
             elif row["kind"] == "voice_preference":
                 voice_preference = payload
             else:
@@ -469,8 +498,208 @@ class CompanionStore:
             "turns": self._with_playback(turns, receipts),
             "actions": actions,
             "experiences": experiences,
+            "episodes": episodes,
+            "paired_reports": paired_reports,
             "voice_preference": voice_preference,
         }
+
+    def create_episode(
+        self,
+        *,
+        scene: str,
+        event_summary: str,
+        user_quote: str,
+        cognitive_pattern: str | None = None,
+        emotion_dimensions: list[str] | None = None,
+        coping_method: str | None = None,
+        action_id: str | None = None,
+        before_record_id: str | None = None,
+        after_record_id: str | None = None,
+        provenance: dict | None = None,
+        synthetic: bool = False,
+    ) -> dict:
+        now = utc_now()
+        episode_id = uuid4().hex
+        episode = {
+            "id": episode_id,
+            "created_at": now,
+            "updated_at": now,
+            "scene": scene,
+            "event_summary": event_summary,
+            "user_quote": user_quote,
+            "cognitive_pattern": cognitive_pattern,
+            "emotion_dimensions": list(emotion_dimensions or []),
+            "coping_method": coping_method,
+            "action_id": action_id,
+            "before_record_id": before_record_id,
+            "after_record_id": after_record_id,
+            "provenance": provenance
+            or {"source_type": "user_entry", "recorded_at": now},
+            "synthetic": bool(synthetic),
+        }
+        return self.put("episode", episode_id, episode)
+
+    def _resolve_episode_scores(self, db, episode: dict) -> dict:
+        resolved = dict(episode)
+        before_id = episode.get("before_record_id")
+        after_id = episode.get("after_record_id")
+        dim = (episode.get("emotion_dimensions") or [None])[0]
+        if episode.get("action_id") and not (before_id and after_id):
+            act_row = db.execute(
+                "SELECT payload FROM companion_items WHERE user_id=? AND kind='action' AND id=?",
+                (self.user_id, episode["action_id"]),
+            ).fetchone()
+            if act_row:
+                tracking = json.loads(act_row[0]).get("tracking") or {}
+                before_id = before_id or tracking.get("before_id")
+                after_id = after_id or tracking.get("after_id")
+                dim = dim or tracking.get("dimension")
+
+        before_val = after_val = None
+        if before_id and after_id and dim:
+            b_row = db.execute(
+                "SELECT payload FROM states WHERE user_id=? AND id=?",
+                (self.user_id, before_id),
+            ).fetchone()
+            a_row = db.execute(
+                "SELECT payload FROM states WHERE user_id=? AND id=?",
+                (self.user_id, after_id),
+            ).fetchone()
+            if b_row and a_row:
+                b_raw = json.loads(b_row[0]).get("emotion", {}).get(dim)
+                a_raw = json.loads(a_row[0]).get("emotion", {}).get(dim)
+                if b_raw is not None and a_raw is not None:
+                    before_val = round(b_raw * 10, 2)
+                    after_val = round(a_raw * 10, 2)
+        resolved["score_dimension"] = dim if (before_val is not None and after_val is not None) else None
+        resolved["before_score"] = before_val
+        resolved["after_score"] = after_val
+        resolved["score_diff"] = (
+            round(after_val - before_val, 2)
+            if (before_val is not None and after_val is not None)
+            else None
+        )
+        return resolved
+
+    def list_episodes(self, limit: int = 100) -> list[dict]:
+        items = self.list("episode", limit=limit)
+        with self.memory._connect() as db:
+            return [self._resolve_episode_scores(db, item) for item in items]
+
+    def _sync_turn_episode_snapshots(
+        self, db, episode_id: str, updated_episode: dict | None
+    ) -> None:
+        rows = db.execute(
+            "SELECT id, payload FROM companion_items WHERE user_id=? AND kind='turn'",
+            (self.user_id,),
+        ).fetchall()
+
+        def _rewrite_list(items):
+            if not isinstance(items, list):
+                return items, False
+            changed = False
+            next_items = []
+            for entry in items:
+                eid = entry.get("id") if isinstance(entry, dict) else entry
+                if eid == episode_id:
+                    changed = True
+                    if updated_episode is not None and isinstance(entry, dict):
+                        synced = dict(entry)
+                        for key in (
+                            "scene",
+                            "event_summary",
+                            "user_quote",
+                            "cognitive_pattern",
+                            "emotion_dimensions",
+                            "coping_method",
+                            "updated_at",
+                        ):
+                            if key in updated_episode:
+                                synced[key] = updated_episode[key]
+                        next_items.append(synced)
+                else:
+                    next_items.append(entry)
+            return next_items, changed
+
+        for row in rows:
+            payload = json.loads(row["payload"])
+            dirty = False
+            if "recalled_episodes" in payload:
+                rewritten, changed = _rewrite_list(payload["recalled_episodes"])
+                if changed:
+                    payload["recalled_episodes"] = rewritten
+                    dirty = True
+            trace = payload.get("trace")
+            if isinstance(trace, dict) and "recalled_episodes" in trace:
+                rewritten, changed = _rewrite_list(trace["recalled_episodes"])
+                if changed:
+                    trace["recalled_episodes"] = rewritten
+                    dirty = True
+            if dirty:
+                db.execute(
+                    "UPDATE companion_items SET payload=? WHERE user_id=? AND kind='turn' AND id=?",
+                    (json.dumps(payload, ensure_ascii=False), self.user_id, row["id"]),
+                )
+
+    def update_episode(self, episode_id: str, changes: dict) -> dict | None:
+        allowed = {
+            "scene",
+            "event_summary",
+            "user_quote",
+            "cognitive_pattern",
+            "emotion_dimensions",
+            "coping_method",
+        }
+        filtered = {k: v for k, v in changes.items() if k in allowed}
+        if not filtered:
+            raise ValueError("No valid episode fields to update")
+        with self.memory._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT payload FROM companion_items WHERE user_id=? AND kind='episode' AND id=?",
+                (self.user_id, episode_id),
+            ).fetchone()
+            if not row:
+                return None
+            payload = {**json.loads(row[0]), **filtered, "updated_at": utc_now()}
+            db.execute(
+                "UPDATE companion_items SET payload=? WHERE user_id=? AND kind='episode' AND id=?",
+                (json.dumps(payload, ensure_ascii=False), self.user_id, episode_id),
+            )
+            resolved = self._resolve_episode_scores(db, payload)
+            self._sync_turn_episode_snapshots(db, episode_id, resolved)
+            return resolved
+
+    def delete_episode(self, episode_id: str) -> bool:
+        with self.memory._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            count = db.execute(
+                "DELETE FROM companion_items WHERE user_id=? AND kind='episode' AND id=?",
+                (self.user_id, episode_id),
+            ).rowcount
+            if count > 0:
+                self._sync_turn_episode_snapshots(db, episode_id, None)
+        return count > 0
+
+    def retrieve_relevant_episodes(
+        self,
+        query_text: str,
+        observed_dimensions: list[str] | None = None,
+        *,
+        scene: str | None = None,
+        top_k: int = 2,
+        min_score: float = 0.28,
+        min_shared_bigrams: int = 2,
+    ) -> list[dict]:
+        episodes = self.list_episodes(limit=200)
+        scored = []
+        dims = list(observed_dimensions or [])
+        for ep in episodes:
+            rel, shared = score_episode_relevance(query_text, dims, ep, query_scene=scene)
+            if rel >= min_score and shared >= min_shared_bigrams:
+                scored.append({**ep, "relevance": rel})
+        scored.sort(key=lambda x: (x["relevance"], x.get("updated_at", "")), reverse=True)
+        return scored[:top_k]
 
 
 def companion_for(agent):

@@ -22,6 +22,16 @@ DEFAULT_STYLE_INSTRUCTIONS = {
 }
 PREVIEW_TEXT = "你好呀，今天过得怎么样？不管发生了什么，我都在这里，慢慢说给我听就好。"
 VOICE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+_BREEZE_ASYNC_GATES: dict[tuple[int, str, int], asyncio.Semaphore] = {}
+_BREEZE_SYNC_GATES: dict[tuple[str, int], threading.BoundedSemaphore] = {}
+_BREEZE_GATE_LOCK = threading.Lock()
+
+
+def reset_breeze_gates() -> None:
+    """Clear process-wide Breeze concurrency gates (primarily for tests)."""
+    with _BREEZE_GATE_LOCK:
+        _BREEZE_ASYNC_GATES.clear()
+        _BREEZE_SYNC_GATES.clear()
 
 
 def build_instruction(base, style, speed, energy, mapping=None) -> str:
@@ -70,6 +80,10 @@ class TTSEngine(TTSInterface):
         style_instructions=None,
         presets=None,
         voices_dir=None,
+        stream_chunks=False,
+        first_chunk_bytes=19200,
+        chunk_bytes=48000,
+        fallback_edge_voice=None,
         *,
         transport=None,
     ):
@@ -86,10 +100,14 @@ class TTSEngine(TTSInterface):
         self.style_instructions = style_instructions
         self.presets = presets or {}
         self.voices_dir = Path(voices_dir).resolve() if voices_dir else None
+        self.stream_chunks = bool(stream_chunks)
+        self.first_chunk_bytes = int(first_chunk_bytes)
+        self.chunk_bytes = int(chunk_bytes)
+        self.fallback_edge_voice = fallback_edge_voice
+        self.last_tts_route = "breeze"
         self._transport = transport
-        self._semaphore = asyncio.Semaphore(max_concurrency)
-        # A common gate also protects against synchronous callers and previews.
-        self._slots = threading.BoundedSemaphore(max_concurrency)
+        self.max_concurrency = max(1, int(max_concurrency))
+        self._normalized_base_url = self.base_url.strip().rstrip("/")
         try:
             with self._sync_client(timeout=min(timeout, 3.0)) as client:
                 client.get("/health").raise_for_status()
@@ -112,19 +130,40 @@ class TTSEngine(TTSInterface):
             trust_env=False,
         )
 
+    def _get_async_gate(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        key = (id(loop), self._normalized_base_url, self.max_concurrency)
+        with _BREEZE_GATE_LOCK:
+            gate = _BREEZE_ASYNC_GATES.get(key)
+            if gate is None:
+                gate = asyncio.Semaphore(self.max_concurrency)
+                _BREEZE_ASYNC_GATES[key] = gate
+            return gate
+
+    def _get_sync_gate(self) -> threading.BoundedSemaphore:
+        key = (self._normalized_base_url, self.max_concurrency)
+        with _BREEZE_GATE_LOCK:
+            gate = _BREEZE_SYNC_GATES.get(key)
+            if gate is None:
+                gate = threading.BoundedSemaphore(self.max_concurrency)
+                _BREEZE_SYNC_GATES[key] = gate
+            return gate
+
     @asynccontextmanager
     async def _generation_slot(self):
-        async with self._semaphore:
-            while not self._slots.acquire(blocking=False):
+        async_gate = self._get_async_gate()
+        sync_gate = self._get_sync_gate()
+        async with async_gate:
+            while not sync_gate.acquire(blocking=False):
                 await asyncio.sleep(0.01)
             try:
                 yield
             finally:
-                self._slots.release()
+                sync_gate.release()
 
     @contextmanager
     def _sync_slot(self):
-        with self._slots:
+        with self._get_sync_gate():
             yield
 
     async def available(self):
@@ -175,6 +214,56 @@ class TTSEngine(TTSInterface):
         )
         response = await self._request("POST", "/v1/audio/speech", data=fields)
         return pcm_to_wav(response.content)
+
+    async def async_stream_wav_chunks(
+        self,
+        text,
+        *,
+        speed=1.0,
+        style=None,
+        energy=None,
+        voice_id=None,
+        instruction=None,
+        first_chunk_bytes=None,
+        chunk_bytes=None,
+    ):
+        """Incrementally stream s16le PCM from Breeze and yield aligned WAV chunks."""
+        direction = build_instruction(
+            self.base_instruction if instruction is None else instruction,
+            style,
+            speed,
+            energy,
+            self.style_instructions,
+        )
+        fields = self._fields(text, voice_id=voice_id, instruction=direction)
+        first_target = max(2, ((first_chunk_bytes or self.first_chunk_bytes) // 2) * 2)
+        next_target = max(2, ((chunk_bytes or self.chunk_bytes) // 2) * 2)
+
+        async with self._generation_slot(), self._async_client() as client:
+            for attempt in range(6):
+                async with client.stream("POST", "/v1/audio/speech", data=fields) as response:
+                    if response.status_code == 409 and attempt < 5:
+                        await asyncio.sleep(min(1.5, 0.35 * (attempt + 1)))
+                        continue
+                    response.raise_for_status()
+                    buf = bytearray()
+                    chunk_index = 0
+                    async for piece in response.aiter_bytes():
+                        if not piece:
+                            continue
+                        buf.extend(piece)
+                        target = first_target if chunk_index == 0 else next_target
+                        while len(buf) >= target:
+                            emit_len = (target // 2) * 2
+                            pcm_part = bytes(buf[:emit_len])
+                            del buf[:emit_len]
+                            yield chunk_index, pcm_to_wav(pcm_part)
+                            chunk_index += 1
+                            target = next_target
+                    rem_len = (len(buf) // 2) * 2
+                    if rem_len >= 2:
+                        yield chunk_index, pcm_to_wav(bytes(buf[:rem_len]))
+                    return
 
     async def register_voice(self, name, wav, ref_text=PREVIEW_TEXT):
         if not VOICE_NAME.fullmatch(name):
@@ -236,6 +325,7 @@ class TTSEngine(TTSInterface):
             wav = await self.synthesize_wav(
                 text, voice_id=voice_id, instruction=direction
             )
+            self.last_tts_route = "breeze"
             return self._save(wav, file_name_no_ext)
         except (httpx.HTTPError, OSError, ValueError) as error:
             logger.warning(
@@ -244,6 +334,24 @@ class TTSEngine(TTSInterface):
                 voice_id or self.voice_id,
                 type(error).__name__,
             )
+            from ..mental_health.dialogue_client import CLOUD_CONSENT_CTX
+
+            if self.fallback_edge_voice and CLOUD_CONSENT_CTX.get():
+                try:
+                    from .edge_tts import TTSEngine as EdgeTTSEngine
+
+                    edge = EdgeTTSEngine(voice=self.fallback_edge_voice)
+                    if hasattr(self, "cache_dir"):
+                        edge.cache_dir = self.cache_dir
+                    path = await edge.async_generate_audio(text, file_name_no_ext)
+                    if path:
+                        self.last_tts_route = "fallback_edge"
+                        return path
+                except Exception as edge_err:
+                    logger.warning(
+                        "Edge TTS fallback failed: error={}", type(edge_err).__name__
+                    )
+            self.last_tts_route = "silent"
             return None
 
     def generate_audio(self, text, file_name_no_ext=None):

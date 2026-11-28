@@ -21,6 +21,7 @@ const dimMeta: {
 function DarkCheckInCard() {
   const { mutate, busy } = useCompanion();
   const [values, setValues] = useState<Partial<Record<Dimension, number>>>({});
+  const [blindPaired, setBlindPaired] = useState(false);
   const [notice, setNotice] = useState("");
   const activeCount = Object.keys(values).length;
 
@@ -90,20 +91,30 @@ function DarkCheckInCard() {
         })}
       </div>
 
+      <label className="xp-check" style={{ marginTop: "0.75rem" }}>
+        <input
+          type="checkbox"
+          checked={blindPaired}
+          onChange={(e) => setBlindPaired(e.target.checked)}
+        />
+        <span>作为本轮盲评自报提交（提交前不展示系统估计值）</span>
+      </label>
+
       <div className="xp-checkin-foot">
         <button
           type="button"
           className="xp-primary"
           disabled={busy || activeCount === 0}
           onClick={async () => {
+            const endpoint = blindPaired ? "/paired-reports" : "/states";
             if (
-              await mutate("/states", "POST", {
+              await mutate(endpoint, "POST", {
                 timestamp: new Date().toISOString(),
                 emotion: values,
               })
             ) {
               setValues({});
-              setNotice("已记录");
+              setNotice(blindPaired ? "已记录（盲评配对）" : "已记录");
             }
           }}
         >
@@ -122,6 +133,11 @@ function DarkCheckInCard() {
 export function InsightsPage() {
   const c = useCompanion();
   const [dimension, setDimension] = useState<Dimension>("stress");
+  const [epScene, setEpScene] = useState<"speaking" | "study" | "relationships" | "daily" | "general">("study");
+  const [epSummary, setEpSummary] = useState("");
+  const [epQuote, setEpQuote] = useState("");
+  const [epCoping, setEpCoping] = useState("");
+  const [epNotice, setEpNotice] = useState("");
   const isRecords = c.tab === "records";
 
   const stats = useMemo(() => {
@@ -225,6 +241,116 @@ export function InsightsPage() {
         </div>
       ) : (
         <div className="xj xp-dark-xj">
+          <section className="xp-glass" style={{ marginBottom: 16, padding: 14 }}>
+            <h3>个人情景记忆（可新建、核验与删改）</h3>
+            <form
+              className="xp-form"
+              style={{ marginBottom: 12 }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setEpNotice("");
+                if (!epSummary.trim() || !epQuote.trim()) return;
+                if (
+                  await c.mutate("/episodes", "POST", {
+                    scene: epScene,
+                    event_summary: epSummary.trim(),
+                    user_quote: epQuote.trim(),
+                    coping_method: epCoping.trim() || null,
+                    emotion_dimensions: [dimension],
+                  })
+                ) {
+                  setEpSummary("");
+                  setEpQuote("");
+                  setEpCoping("");
+                  setEpNotice("已新增情景记忆");
+                }
+              }}
+            >
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <select
+                  aria-label="记忆场景"
+                  value={epScene}
+                  onChange={(e) => setEpScene(e.target.value as typeof epScene)}
+                >
+                  <option value="study">学习与任务</option>
+                  <option value="speaking">发言与表达</option>
+                  <option value="relationships">人际相处</option>
+                  <option value="daily">日常作息</option>
+                  <option value="general">仅自己翻看</option>
+                </select>
+                <input
+                  aria-label="事件摘要"
+                  placeholder="事件摘要（如：课堂展示前紧张）"
+                  value={epSummary}
+                  onChange={(e) => setEpSummary(e.target.value)}
+                />
+                <input
+                  aria-label="原话记录"
+                  placeholder="我的原话或当时想法"
+                  value={epQuote}
+                  onChange={(e) => setEpQuote(e.target.value)}
+                />
+                <input
+                  aria-label="应对做法"
+                  placeholder="应对做法（可选）"
+                  value={epCoping}
+                  onChange={(e) => setEpCoping(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="xp-primary"
+                  disabled={c.busy || !epSummary.trim() || !epQuote.trim()}
+                >
+                  新增记忆
+                </button>
+              </div>
+              {epNotice && (
+                <span role="status" className="xp-success">
+                  {epNotice}
+                </span>
+              )}
+            </form>
+            {c.episodes.length > 0 && (
+              <div className="xp-records-grid">
+                {c.episodes.map((ep) => (
+                  <article key={ep.id} className="xp-glass" style={{ padding: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <strong>{ep.event_summary}</strong>
+                      <span>{ep.scene}</span>
+                    </div>
+                    <p style={{ opacity: 0.9, margin: "6px 0" }}>原话：{ep.user_quote}</p>
+                    {ep.coping_method && <p style={{ margin: "4px 0" }}>应对：{ep.coping_method}</p>}
+                    {ep.score_diff !== null && ep.score_diff !== undefined && (
+                      <p style={{ margin: "4px 0" }}>
+                        前后自报变化：{ep.before_score} → {ep.after_score}（{ep.score_diff >= 0 ? "+" : ""}{ep.score_diff}）
+                      </p>
+                    )}
+                    <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                      <button
+                        type="button"
+                        disabled={c.busy}
+                        onClick={() => {
+                          const next = window.prompt("修改事件描述", ep.event_summary);
+                          if (next && next.trim()) {
+                            void c.mutate(`/episodes/${ep.id}`, "PATCH", { event_summary: next.trim() });
+                          }
+                        }}
+                      >
+                        纠正
+                      </button>
+                      <button
+                        type="button"
+                        disabled={c.busy}
+                        onClick={() => void c.mutate(`/episodes/${ep.id}`, "DELETE")}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
           {c.records.length ? (
             <div className="xp-records-grid">
               {c.records.map((r) => (

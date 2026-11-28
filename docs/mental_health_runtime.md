@@ -155,3 +155,8 @@ sherpa_onnx_asr:
 长期状态管理见 [长期状态说明](mental_health_long_term.md)，评估命令和演示步骤见 [评估说明](mental_health_evaluation.md)，本轮模型回答与消融对照见 [比较报告](mental_health_comparison.md)。
 
 顺序复跑结果见 [顺序模型对照](mental_health_sequential_comparison.md)。`local_user` 模式请从后端地址 `http://localhost:12393` 打开页面；HTTP/WS 来源校验会拒绝其他网站、file:// 和不同端口的开发页面。本地脚本仍可使用无 Origin 连接，这不是多用户认证。
+
+## 公网双模配置
+
+- **公网双模脱敏模板**：`config_templates/conf.prod.example.yaml`（优先本地 ORPO + Breeze，受 `max_local_concurrency: 1` 保护；离线/并发满且已授权云端时自动降级 DeepSeek + Edge TTS）。
+- **全量后端回归**：`$env:PYTHONPATH='src;tests'; .\.venv\Scripts\python.exe -m unittest discover -s tests`

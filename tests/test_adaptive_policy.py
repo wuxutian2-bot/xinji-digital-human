@@ -63,3 +63,19 @@ class SupportPolicyTests(unittest.TestCase):
         result = coordinate_decision(DecisionResult(), ctx)
         apply_support_policy(result, ctx, SupportActorCritic)
         self.assertEqual(result.trace.support_policy.action, "clarify")
+
+    def test_ablation_switches_disable_actor_or_reviewer_independently(self):
+        ctx = DecisionContext(
+            user_text="嗯",
+            current_state=PsychologicalState(),
+            safety=SafetyCheckResult(action="allow"),
+        )
+        proposed = DecisionResult(
+            strategy=StrategyDecision(primary="collaborative_problem_solving", secondary="offer_small_step")
+        )
+        result = coordinate_decision(proposed, ctx)
+        apply_support_policy(
+            result, ctx, SupportActorCritic, enable_actor=False, enable_reviewer=False
+        )
+        self.assertEqual(result.strategy.primary, "collaborative_problem_solving")
+        self.assertEqual(result.trace.support_policy.review, "accepted")

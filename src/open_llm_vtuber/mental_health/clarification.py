@@ -96,15 +96,104 @@ def detect_focus(
     return None
 
 
+_SEMANTIC_PROTOTYPES: dict[str, tuple[str, ...]] = {
+    "ambivalence": (
+        "我想改变可是又害怕犹豫拖延迈不出第一步",
+        "既想主动沟通又担心搞僵不敢开口忍不住继续",
+    ),
+    "emotional_reasoning": (
+        "我这么焦虑紧张发慌就说明肯定要出事选错了",
+        "心里没底难受八成就是方案要被否考不好",
+    ),
+    "all_or_nothing": (
+        "只要一处不完美没拿到第一就等于彻底失败全白费",
+        "要么完美要么没意义中间名次白读了没有价值",
+    ),
+    "overgeneralization": (
+        "我总是每次都搞砸从来没成功过干啥啥不行掉链子",
+        "不管换哪个都一样以前这样以后肯定也做不好",
+    ),
+    "assumed_judgment": (
+        "大家领导同事评委肯定觉得我太差劲没能力嫌弃我",
+        "皱眉没人回复肯定认为我水平低问的问题蠢",
+    ),
+    "catastrophizing": (
+        "这下彻底完蛋全盘皆输以后再也翻不了身毁于一旦",
+        "如果挂科晚交整个学期毕业工作人生就全泡汤毁了",
+    ),
+    "none": (
+        "今天实验数据图书馆排队天气下雨吃饭散步休息",
+        "下周体测开题报告电脑清灰猫食欲不好加件外套",
+    ),
+}
+
+
+def _ngrams(text: str) -> dict[str, float]:
+    cleaned = re.sub(r"[\s，。！？、,.!?;；:：“”\"'（）()]+", "", text.lower())
+    counts: dict[str, float] = {}
+    for n in (2, 3):
+        for i in range(max(0, len(cleaned) - n + 1)):
+            g = cleaned[i : i + n]
+            counts[g] = counts.get(g, 0.0) + 1.0
+    norm = sum(v * v for v in counts.values()) ** 0.5
+    if norm > 0:
+        for k in counts:
+            counts[k] /= norm
+    return counts
+
+
+_PROTO_VECS: dict[str, list[dict[str, float]]] = {
+    label: [_ngrams(p) for p in texts]
+    for label, texts in _SEMANTIC_PROTOTYPES.items()
+}
+
+
+def detect_focus_with_semantic_fallback(
+    text: str,
+    previous: ClarificationFocus | None = None,
+    *,
+    enable_semantic: bool = False,
+    threshold: float = 0.09,
+) -> ClarificationFocus | None:
+    """Rule-first focus detection with optional zero-VRAM n-gram semantic fallback."""
+    rule_hit = detect_focus(text, previous)
+    if rule_hit is not None or not enable_semantic:
+        return rule_hit
+    own_words = _DISOWNED.sub(" ", _QUOTED_OR_REPORTED.sub(" ", text)).strip()
+    if len(own_words) < 6:
+        return None
+    vec = _ngrams(own_words)
+    if not vec:
+        return None
+
+    def sim(proto: dict[str, float]) -> float:
+        return sum(val * proto.get(k, 0.0) for k, val in vec.items())
+
+    scores = {
+        label: max(sim(p) for p in pvecs)
+        for label, pvecs in _PROTO_VECS.items()
+    }
+    none_score = scores.pop("none", 0.0)
+    best_label = max(scores, key=scores.get)
+    best_score = scores[best_label]
+    if best_score >= threshold and (best_score - none_score) >= 0.02:
+        return best_label  # type: ignore[return-value]
+    return None
+
+
 # Deliberately match a whole first-person reassurance. Reports, quotations,
 # corrections, requests to stop, and unrelated uses of “没事” leave it alone.
 _REASSURANCE = re.compile(
-    r"(?:我(?:真的|真|其实)?(?:没事儿?|没什么事儿?|还好|挺好的)|我很好)"
+    r"(?:我?(?:真的|真|其实)?(?:没事儿?|没什么事儿?|还好|挺好的)|我很好)"
     r"(?:[，,。… .]*(?:不用担心我?|不用管我))?[。.!！ ]*"
 )
 
 
-def voice_check_in(text: str, acoustic: AcousticEvidence | None) -> bool:
+def voice_check_in(
+    text: str,
+    acoustic: AcousticEvidence | None,
+    visual_cue: str | None = None,
+) -> bool:
     if not acoustic or not _REASSURANCE.fullmatch(text.strip()):
         return False
     if acoustic.event in {
@@ -116,13 +205,50 @@ def voice_check_in(text: str, acoustic: AcousticEvidence | None) -> bool:
         "laughter",
     }:
         return False
-    negative_tag = acoustic.emotion == "sad" or acoustic.event == "cry"
-    # Initial operating thresholds for an optional check-in. These are
-    # segment heuristics and do not enter the psychological state estimator.
-    return negative_tag and (
+    negative_tag = acoustic.emotion in {"sad", "fearful"} or acoustic.event == "cry"
+    slow_or_paused = (
         (acoustic.longest_pause_s or 0) >= 0.65
         or (acoustic.rate_ratio is not None and acoustic.rate_ratio <= 0.7)
     )
+    visual_support = visual_cue in {"gaze_averted", "head_down", "low_energy"}
+    # Fatigue-only slow speech (neutral emotion, speech event, no visual cue) does not trigger check-in.
+    if not negative_tag and not (visual_support and slow_or_paused):
+        return False
+    return slow_or_paused
+
+
+def apply_bounded_multimodal_nudge(
+    state,
+    acoustic: AcousticEvidence | None,
+    visual_cue: str | None = None,
+    *,
+    enabled: bool = False,
+    max_delta: float = 0.10,
+):
+    """Optional, bounded current-turn adjustment. Never escalates risk_level."""
+    updated = state.model_copy(deep=True)
+    if not enabled or not acoustic:
+        return updated
+    if acoustic.event in {"bgm", "sing", "applause", "speech_noise", "nospeech", "laughter"}:
+        return updated
+    delta = 0.0
+    if acoustic.emotion in {"sad", "fearful"} or acoustic.event == "cry":
+        delta += 0.06
+    if (acoustic.longest_pause_s or 0) >= 0.65 or (
+        acoustic.rate_ratio is not None and acoustic.rate_ratio <= 0.7
+    ):
+        delta += 0.04
+    if visual_cue in {"gaze_averted", "head_down", "low_energy"}:
+        delta += 0.03
+    delta = min(max_delta, delta)
+    if delta <= 0:
+        return updated
+    for dim in ("low_mood", "stress"):
+        if dim in updated.observed_dimensions:
+            val = getattr(updated.emotion, dim)
+            if val is not None:
+                setattr(updated.emotion, dim, round(min(1.0, val + delta), 4))
+    return updated
 
 
 def clarification_allowed(context: DecisionContext) -> bool:
