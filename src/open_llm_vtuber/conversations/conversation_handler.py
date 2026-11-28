@@ -149,6 +149,7 @@ async def handle_individual_interrupt(
             store_message(
                 conf_uid=context.character_config.conf_uid,
                 history_uid=context.history_uid,
+                user_id=getattr(context, 'user_id', None),
                 role="ai",
                 content=heard_response,
                 name=context.character_config.character_name,
@@ -157,6 +158,7 @@ async def handle_individual_interrupt(
             store_message(
                 conf_uid=context.character_config.conf_uid,
                 history_uid=context.history_uid,
+                user_id=getattr(context, 'user_id', None),
                 role="system",
                 content="[Interrupted by user]",
             )
@@ -209,6 +211,7 @@ async def handle_group_interrupt(
                     store_message(
                         conf_uid=member_ctx.character_config.conf_uid,
                         history_uid=member_ctx.history_uid,
+                        user_id=getattr(member_ctx, 'user_id', None),
                         role="ai",
                         content=heard_response,
                         name=context.character_config.character_name,
@@ -217,6 +220,7 @@ async def handle_group_interrupt(
                     store_message(
                         conf_uid=member_ctx.character_config.conf_uid,
                         history_uid=member_ctx.history_uid,
+                        user_id=getattr(member_ctx, 'user_id', None),
                         role="system",
                         content="[Interrupted by user]",
                     )

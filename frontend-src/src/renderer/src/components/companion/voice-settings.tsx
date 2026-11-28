@@ -64,6 +64,7 @@ export function VoiceSettings() {
     try {
       const response = await fetch(`${baseUrl}/api/companion/voice/preview`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
         signal: controller.signal,

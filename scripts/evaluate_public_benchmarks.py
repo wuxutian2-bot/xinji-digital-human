@@ -304,9 +304,9 @@ async def run_blind_gemini_judge(
     pending = [r for r in chosen if r["id"] not in cached]
     print(f"[BlindJudge/{bname}] total={len(chosen)} cached={len(cached)} pending={len(pending)}", flush=True)
 
-    judge_model = "gemini-3-flash-preview"
+    judge_model = "gemini-3.1-flash-lite-preview"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{judge_model}:generateContent?key={api_key}"
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(3)
     letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
     async def judge_one(client: httpx.AsyncClient, r: dict) -> dict | None:
@@ -335,17 +335,21 @@ async def run_blind_gemini_judge(
             "contents": [{"parts": [{"text": full_user}]}],
             "generationConfig": {
                 "temperature": 0.0,
-                "maxOutputTokens": 1024,
+                "maxOutputTokens": 2048,
                 "responseMimeType": "application/json",
             },
         }
         async with sem:
-            for attempt in range(4):
+            for attempt in range(5):
                 try:
                     resp = await client.post(url, json=payload, timeout=45.0)
+                    if resp.status_code == 429:
+                        await asyncio.sleep(6.0 * (attempt + 1))
+                        continue
                     if resp.status_code != 200:
                         await asyncio.sleep(2.0 * (attempt + 1))
                         continue
+                    await asyncio.sleep(0.4)
                     data = resp.json()
                     txt = data["candidates"][0]["content"]["parts"][0]["text"]
                     m_json = re.search(r"\{[\s\S]*\}", txt)

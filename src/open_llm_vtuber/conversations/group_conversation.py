@@ -96,6 +96,7 @@ async def process_group_conversation(
                 store_message(
                     conf_uid=member_context.character_config.conf_uid,
                     history_uid=member_context.history_uid,
+                    user_id=getattr(member_context, 'user_id', None),
                     role="human",
                     content=input_text,
                     name=human_name,
@@ -291,6 +292,7 @@ async def handle_group_member_turn(
             store_message(
                 conf_uid=member_context.character_config.conf_uid,
                 history_uid=member_context.history_uid,
+                user_id=getattr(member_context, 'user_id', None),
                 role="ai",
                 content=full_response,
                 name=context.character_config.character_name,

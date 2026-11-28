@@ -13,12 +13,16 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles as StarletteStaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .routes import init_client_ws_route, init_webtool_routes, init_proxy_route
 from .service_context import ServiceContext
 from .config_manager.utils import Config
 from .local_profile_boundary import LocalProfileBoundaryMiddleware
 from .mental_health.product_routes import init_product_routes
+from .mental_health.voice_preferences import VoicePreferences
+from .auth import AuthService
+from .auth.routes import UserStoreProvider, init_auth_routes
 
 
 # Create a custom StaticFiles class that adds CORS headers
@@ -40,6 +44,24 @@ class CORSStaticFiles(StarletteStaticFiles):
             response.headers["Content-Type"] = "application/javascript"
 
         return response
+
+
+class SPAStaticFiles(CORSStaticFiles):
+    """Serve index.html for client-side routes such as /login or /insights."""
+
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            last_segment = path.rsplit("/", 1)[-1]
+            if (
+                exc.status_code == 404
+                and scope.get("method") in {"GET", "HEAD"}
+                and not path.startswith("api/")
+                and "." not in last_segment
+            ):
+                return await super().get_response("index.html", scope)
+            raise
 
 
 class AvatarStaticFiles(CORSStaticFiles):
@@ -81,18 +103,38 @@ class WebSocketServer:
         )  # Use provided context or initialize a new empty one waiting to be loaded
         # It will be populated during the initialize method call
 
-        # Add global CORS middleware
-        self.app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
-
         mental_health = (
             config.character_config.agent_config.agent_settings.mental_health_agent
         )
+        multi_user = bool(
+            mental_health
+            and mental_health.memory.enabled
+            and mental_health.memory.mode == "multi_user"
+        )
+
+        # Add global CORS middleware
+        if multi_user:
+            # Credentialed requests need explicit origins, never "*".
+            allowed = config.system_config.allowed_origins
+            self.app.add_middleware(
+                CORSMiddleware,
+                allow_origins=allowed,
+                allow_origin_regex=None
+                if allowed
+                else r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
+                allow_credentials=True,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
+        else:
+            self.app.add_middleware(
+                CORSMiddleware,
+                allow_origins=["*"],
+                allow_credentials=True,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
+
         if (
             mental_health
             and mental_health.memory.enabled
@@ -105,13 +147,37 @@ class WebSocketServer:
 
         # Include routes, passing the context instance
         # The context will be populated during the initialize step
+        self.auth_service = AuthService(
+            config.system_config.auth_db_path,
+            session_ttl_seconds=config.system_config.session_ttl_seconds,
+        )
+        voices = VoicePreferences()
+        stores = UserStoreProvider(self.default_context_cache)
         self.app.include_router(
-            init_client_ws_route(default_context_cache=self.default_context_cache),
+            init_auth_routes(
+                self.default_context_cache,
+                self.auth_service,
+                voices=voices,
+                stores=stores,
+            )
+        )
+        self.app.include_router(
+            init_client_ws_route(
+                default_context_cache=self.default_context_cache,
+                auth_service=self.auth_service,
+            ),
         )
         self.app.include_router(
             init_webtool_routes(default_context_cache=self.default_context_cache),
         )
-        self.app.include_router(init_product_routes(self.default_context_cache))
+        self.app.include_router(
+            init_product_routes(
+                self.default_context_cache,
+                auth_service=self.auth_service,
+                voices=voices,
+                stores=stores,
+            )
+        )
 
         # Initialize and include proxy routes if proxy is enabled
         system_config = config.system_config
@@ -160,7 +226,7 @@ class WebSocketServer:
         # Mount main frontend last (as catch-all)
         self.app.mount(
             "/",
-            CORSStaticFiles(directory=config.system_config.frontend_dir, html=True),
+            SPAStaticFiles(directory=config.system_config.frontend_dir, html=True),
             name="frontend",
         )
 

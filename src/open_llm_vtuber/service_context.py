@@ -71,6 +71,8 @@ class ServiceContext:
 
         self.send_text: Callable = None
         self.client_uid: str = None
+        # Authenticated account bound to this connection (multi_user mode).
+        self.user_id: str | None = None
 
     def __str__(self):
         return (
@@ -213,6 +215,7 @@ class ServiceContext:
         tool_adapter: ToolAdapter | None = None,
         send_text: Callable = None,
         client_uid: str = None,
+        user_id: str | None = None,
     ) -> None:
         """
         Load the ServiceContext with the reference of the provided instances.
@@ -237,6 +240,7 @@ class ServiceContext:
         self.tool_adapter = tool_adapter
         self.send_text = send_text
         self.client_uid = client_uid
+        self.user_id = user_id
 
         # Initialize session-specific MCP components
         await self._init_mcp_components(
@@ -410,6 +414,7 @@ class ServiceContext:
                 tool_manager=self.tool_manager,
                 tool_executor=self.tool_executor,
                 mcp_prompt_string=self.mcp_prompt,
+                user_id=self.user_id,
             )
 
             logger.debug(f"Agent choice: {agent_config.conversation_agent_choice}")

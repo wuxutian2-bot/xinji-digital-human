@@ -75,6 +75,20 @@ class AgentFactory:
             memory_settings = dict(settings.get("memory") or {})
             if not memory_settings.get("enabled", True):
                 memory_service = DisabledPsychologicalMemoryService()
+            elif memory_settings.get("mode", "history") == "multi_user":
+                runtime_user_id = kwargs.get("user_id")
+                if runtime_user_id:
+                    memory_service = SqlitePsychologicalMemoryService(
+                        memory_settings.get(
+                            "sqlite_path", "mental_health_memory/states.sqlite3"
+                        ),
+                        runtime_user_id,
+                        memory_settings.get("recent_limit", 5),
+                        trend_settings=memory_settings.get("trend"),
+                    )
+                else:
+                    # Template context built at server start has no user yet.
+                    memory_service = DisabledPsychologicalMemoryService()
             elif memory_settings.get("mode", "history") == "local_user":
                 system = kwargs.get("system_config", {})
                 if system.get("host") not in {
@@ -158,7 +172,7 @@ class AgentFactory:
                 behavior_frontend_enabled=kwargs.get("system_config", {}).get(
                     "frontend_dir", "frontend"
                 )
-                == "frontend-src/dist/web",
+                != "frontend",
                 decision_protocol_version=decision_settings.get("protocol_version", 2),
             )
 

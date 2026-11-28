@@ -28,32 +28,37 @@ import WebSocketStatus from "./components/canvas/ws-status";
 import Subtitle from "./components/canvas/subtitle";
 import { ModeProvider, useMode } from "./context/mode-context";
 import { CompanionProvider, useCompanion } from "./components/companion/companion-context";
-import { CompanionPanel } from "./components/companion/companion-panel";
+import { VoiceSettings } from "./components/companion/voice-settings";
 import { CrisisSupport } from "./components/companion/crisis-card";
 import { CrisisProvider } from "./components/companion/crisis-context";
+import { RouterProvider, useRouter } from "./router";
+import { AuthProvider, useAuth } from "./context/auth-context";
+import { AppNavRail } from "./components/layout/AppNavRail";
+import { LoginPage } from "./pages/LoginPage";
+import { InsightsPage } from "./pages/InsightsPage";
+import { JourneyPage } from "./pages/JourneyPage";
+import { ReplayPage } from "./pages/ReplayPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import "./pages/pages.css";
 
 function StageModeBadge(): JSX.Element {
   const { mode, profile } = useCompanion();
-  const modeMap: Record<string, { label: string; tone: string; sticker: string }> = {
+  const modeMap: Record<string, { label: string; sticker: string }> = {
     listen: {
-      label: "支持性倾听 · Calm",
-      tone: "先不给建议 · 专注倾听你的感受",
+      label: "支持性倾听",
       sticker: "/ppt-assets/chibi-wink.png",
     },
     clarify: {
-      label: "反映与澄清 · Warm",
-      tone: "结合跨日记忆 · 温和梳理脉络",
+      label: "反映与澄清",
       sticker: "/ppt-assets/chibi-book.png",
     },
     solve: {
-      label: "共同解决问题 · Warm",
-      tone: "拆解小步骤 · 自主确认下一步",
+      label: "共同解决问题",
       sticker: "/ppt-assets/chibi-checklist.png",
     },
   };
   const current = (mode && modeMap[mode]) || {
-    label: "六角色协同仲裁 · 自适应回应",
-    tone: "State · Intent · History · Safety",
+    label: "六角色协同 · 自适应",
     sticker: "/ppt-assets/crystal-ball.png",
   };
   return (
@@ -85,9 +90,11 @@ function StageModeBadge(): JSX.Element {
       <Box as="span" fontWeight="700" color="#45F0F8">
         {current.label}
       </Box>
-      <Box as="span" color="#B5D6F6" fontSize="11.5px">
-        | {profile?.synthetic_demo ? "合成演示档案" : current.tone}
-      </Box>
+      {profile?.synthetic_demo && (
+        <Box as="span" color="#B5D6F6" fontSize="11.5px">
+          | 合成演示档案
+        </Box>
+      )}
     </Box>
   );
 }
@@ -227,9 +234,65 @@ function App(): JSX.Element {
   return (
     <ChakraProvider value={defaultSystem}>
       <ModeProvider>
-        <AppWithGlobalStyles />
+        <RouterProvider>
+          <AuthProvider>
+            <AppWithGlobalStyles />
+          </AuthProvider>
+        </RouterProvider>
       </ModeProvider>
     </ChakraProvider>
+  );
+}
+
+function WorkspaceShell(): JSX.Element {
+  const auth = useAuth();
+  const { path, replace } = useRouter();
+
+  useEffect(() => {
+    if (auth.loading) return;
+    if (auth.multiUser && !auth.authenticated && path !== "/login") {
+      replace("/login");
+    } else if (auth.authenticated && path === "/login") {
+      replace("/chat");
+    }
+  }, [auth.loading, auth.multiUser, auth.authenticated, path, replace]);
+
+  if (auth.loading) {
+    return (
+      <div className="xp-root">
+        <div className="xp-boot" role="status">
+          <img src="/ppt-assets/witch-hat.png" alt="" aria-hidden="true" />
+          <p>正在连接心迹…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (auth.multiUser && !auth.authenticated) {
+    return (
+      <div className="xp-root">
+        <LoginPage />
+      </div>
+    );
+  }
+
+  return (
+    <div className="xp-root">
+      <AppNavRail />
+      <div className="xp-stage" data-hidden={path !== "/chat"}>
+        <AppContent />
+      </div>
+      {path !== "/chat" && (
+        <div className="xp-pages">
+          {path === "/insights" && <InsightsPage />}
+          {path === "/journey" && <JourneyPage />}
+          {path === "/replay" && <ReplayPage />}
+          {path === "/settings" && <SettingsPage />}
+        </div>
+      )}
+      <VoiceSettings />
+      <CrisisSupport />
+    </div>
   );
 }
 
@@ -252,9 +315,7 @@ function AppWithGlobalStyles(): JSX.Element {
                                 <WebSocketHandler>
                                   <Toaster />
                                   <CompanionProvider>
-                                    <AppContent />
-                                    <CompanionPanel />
-                                    <CrisisSupport />
+                                    <WorkspaceShell />
                                   </CompanionProvider>
                                 </WebSocketHandler>
                               </CrisisProvider>

@@ -4,6 +4,8 @@ endpoints for language generation.
 """
 
 from typing import AsyncIterator, List, Dict, Any
+from urllib.parse import urlparse
+import httpx
 from openai import (
     AsyncStream,
     AsyncOpenAI,
@@ -45,12 +47,29 @@ class AsyncLLM(StatelessLLMInterface):
         self.base_url = base_url
         self.model = model
         self.temperature = temperature
-        self.client = AsyncOpenAI(
+        client_kwargs = dict(
             base_url=base_url,
             organization=organization_id,
             project=project_id,
             api_key=llm_api_key,
         )
+        # Local endpoints do not need proxies, and bare "::1" in NO_PROXY breaks httpx.
+        if urlparse(base_url).hostname in {"localhost", "127.0.0.1", "::1"}:
+            self.client = AsyncOpenAI(
+                **client_kwargs,
+                http_client=httpx.AsyncClient(trust_env=False),
+            )
+        else:
+            try:
+                self.client = AsyncOpenAI(**client_kwargs)
+            except httpx.InvalidURL:
+                logger.warning(
+                    "Invalid proxy URL in environment; falling back to direct connection."
+                )
+                self.client = AsyncOpenAI(
+                    **client_kwargs,
+                    http_client=httpx.AsyncClient(trust_env=False),
+                )
         self.support_tools = True
 
         logger.info(

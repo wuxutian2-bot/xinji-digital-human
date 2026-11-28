@@ -236,9 +236,11 @@ class MentalHealthAgent(BasicMemoryAgent):
         if fields["scope"] == self._psychological_memory_scope:
             self._last_product_turn = turn_id
 
-    def set_memory_from_history(self, conf_uid: str, history_uid: str) -> None:
+    def set_memory_from_history(
+        self, conf_uid: str, history_uid: str, user_id: str | None = None
+    ) -> None:
         """Load chat history and select a separate psychological-memory scope."""
-        super().set_memory_from_history(conf_uid, history_uid)
+        super().set_memory_from_history(conf_uid, history_uid, user_id=user_id)
         self._psychological_memory_scope = f"{conf_uid}:{history_uid}"
         self._interaction_session = {"intent": None, "strategy": None}
         self.support_mode = None

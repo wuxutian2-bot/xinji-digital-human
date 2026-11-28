@@ -2,6 +2,7 @@ import os
 import re
 import json
 import uuid
+import shutil
 from datetime import datetime
 from typing import Literal, List, TypedDict, Optional
 from loguru import logger
@@ -32,35 +33,54 @@ def _sanitize_path_component(component: str) -> str:
     # Remove any path components, get just the basename
     sanitized = os.path.basename(component.strip())
 
-    if not _is_safe_filename(sanitized):
+    if sanitized in {".", ".."} or not _is_safe_filename(sanitized):
         raise ValueError(f"Invalid characters in path component: {component}")
 
     return sanitized
 
 
-def _ensure_conf_dir(conf_uid: str) -> str:
+def _conf_base_dir(conf_uid: str, user_id: Optional[str] = None) -> str:
+    """Return the history directory for a conf, scoped to a user when given."""
+    safe_conf_uid = _sanitize_path_component(conf_uid)
+    if user_id:
+        safe_user_id = _sanitize_path_component(user_id)
+        return os.path.join("chat_history", "users", safe_user_id, safe_conf_uid)
+    return os.path.join("chat_history", safe_conf_uid)
+
+
+def _ensure_conf_dir(conf_uid: str, user_id: Optional[str] = None) -> str:
     """Ensure the directory for a specific conf exists and return its path"""
     if not conf_uid:
         raise ValueError("conf_uid cannot be empty")
 
-    safe_conf_uid = _sanitize_path_component(conf_uid)
-    base_dir = os.path.join("chat_history", safe_conf_uid)
+    base_dir = _conf_base_dir(conf_uid, user_id)
     os.makedirs(base_dir, exist_ok=True)
     return base_dir
 
 
-def _get_safe_history_path(conf_uid: str, history_uid: str) -> str:
+def delete_user_histories(user_id: str) -> None:
+    """Remove every stored conversation belonging to one user."""
+    if not user_id:
+        return
+    safe_user_id = _sanitize_path_component(user_id)
+    target = os.path.join("chat_history", "users", safe_user_id)
+    if os.path.isdir(target):
+        shutil.rmtree(target, ignore_errors=True)
+
+
+def _get_safe_history_path(
+    conf_uid: str, history_uid: str, user_id: Optional[str] = None
+) -> str:
     """Get sanitized path for history file"""
-    safe_conf_uid = _sanitize_path_component(conf_uid)
     safe_history_uid = _sanitize_path_component(history_uid)
-    base_dir = os.path.join("chat_history", safe_conf_uid)
+    base_dir = _conf_base_dir(conf_uid, user_id)
     full_path = os.path.normpath(os.path.join(base_dir, f"{safe_history_uid}.json"))
-    if not full_path.startswith(base_dir):
+    if not full_path.startswith(os.path.normpath(base_dir)):
         raise ValueError("Invalid path: Path traversal detected")
     return full_path
 
 
-def create_new_history(conf_uid: str) -> str:
+def create_new_history(conf_uid: str, user_id: Optional[str] = None) -> str:
     """Create a new history file with a unique ID and return the history_uid"""
     if not conf_uid:
         logger.warning("No conf_uid provided")
@@ -69,7 +89,7 @@ def create_new_history(conf_uid: str) -> str:
     # Use uuid.uuid4().hex to generate a UUID without hyphens
     # New format: UUID_YYYY-MM-DD_HH-MM-SS
     history_uid = f"{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}_{uuid.uuid4().hex}"
-    conf_dir = _ensure_conf_dir(conf_uid)  # conf_uid is sanitized here
+    conf_dir = _ensure_conf_dir(conf_uid, user_id)  # conf_uid is sanitized here
 
     # Create history file with empty metadata
     try:
@@ -98,6 +118,7 @@ def store_message(
     name: str | None = None,
     avatar: str | None = None,
     turn_id: str | None = None,
+    user_id: Optional[str] = None,
 ):
     """Store a message in a specific history file
 
@@ -116,7 +137,7 @@ def store_message(
             logger.warning("Missing history_uid")
         return
 
-    filepath = _get_safe_history_path(conf_uid, history_uid)
+    filepath = _get_safe_history_path(conf_uid, history_uid, user_id)
     logger.debug(f"Storing {role} message to {filepath}")
 
     history_data = []
@@ -150,12 +171,12 @@ def store_message(
     logger.debug(f"Successfully stored {role} message")
 
 
-def get_metadata(conf_uid: str, history_uid: str) -> dict:
+def get_metadata(conf_uid: str, history_uid: str, user_id: Optional[str] = None) -> dict:
     """Get metadata from history file"""
     if not conf_uid or not history_uid:
         return {}
 
-    filepath = _get_safe_history_path(conf_uid, history_uid)
+    filepath = _get_safe_history_path(conf_uid, history_uid, user_id)
     if not os.path.exists(filepath):
         return {}
 
@@ -170,7 +191,9 @@ def get_metadata(conf_uid: str, history_uid: str) -> dict:
     return {}
 
 
-def update_metadate(conf_uid: str, history_uid: str, metadata: dict) -> bool:
+def update_metadate(
+    conf_uid: str, history_uid: str, metadata: dict, user_id: Optional[str] = None
+) -> bool:
     """Set metadata in history file
 
     Updates existing metadata with new fields, preserving existing ones.
@@ -179,7 +202,7 @@ def update_metadate(conf_uid: str, history_uid: str, metadata: dict) -> bool:
     if not conf_uid or not history_uid:
         return False
 
-    filepath = _get_safe_history_path(conf_uid, history_uid)
+    filepath = _get_safe_history_path(conf_uid, history_uid, user_id)
     if not os.path.exists(filepath):
         return False
 
@@ -209,7 +232,9 @@ def update_metadate(conf_uid: str, history_uid: str, metadata: dict) -> bool:
     return False
 
 
-def get_history(conf_uid: str, history_uid: str) -> List[HistoryMessage]:
+def get_history(
+    conf_uid: str, history_uid: str, user_id: Optional[str] = None
+) -> List[HistoryMessage]:
     """Read chat history for the given conf_uid and history_uid"""
     if not conf_uid or not history_uid:
         if not conf_uid:
@@ -218,7 +243,7 @@ def get_history(conf_uid: str, history_uid: str) -> List[HistoryMessage]:
             logger.warning("Missing history_uid")
         return []
 
-    filepath = _get_safe_history_path(conf_uid, history_uid)
+    filepath = _get_safe_history_path(conf_uid, history_uid, user_id)
 
     if not os.path.exists(filepath):
         logger.warning(f"History file not found: {filepath}")
@@ -233,13 +258,15 @@ def get_history(conf_uid: str, history_uid: str) -> List[HistoryMessage]:
         return []
 
 
-def delete_history(conf_uid: str, history_uid: str) -> bool:
+def delete_history(
+    conf_uid: str, history_uid: str, user_id: Optional[str] = None
+) -> bool:
     """Delete a specific history file"""
     if not conf_uid or not history_uid:
         logger.warning("Missing conf_uid or history_uid")
         return False
 
-    filepath = _get_safe_history_path(conf_uid, history_uid)
+    filepath = _get_safe_history_path(conf_uid, history_uid, user_id)
     try:
         if os.path.exists(filepath):
             os.remove(filepath)
@@ -250,13 +277,13 @@ def delete_history(conf_uid: str, history_uid: str) -> bool:
     return False
 
 
-def get_history_list(conf_uid: str) -> List[dict]:
+def get_history_list(conf_uid: str, user_id: Optional[str] = None) -> List[dict]:
     """Get list of histories with their latest messages"""
     if not conf_uid:
         return []
 
     histories = []
-    conf_dir = _ensure_conf_dir(conf_uid)
+    conf_dir = _ensure_conf_dir(conf_uid, user_id)
 
     try:
         for filename in os.listdir(conf_dir):
@@ -307,13 +334,14 @@ def modify_latest_message(
     history_uid: str,
     role: Literal["human", "ai", "system"],
     new_content: str,
+    user_id: Optional[str] = None,
 ) -> bool:
     """Modify the latest message in a specific history file if it matches the given role"""
     if not conf_uid or not history_uid:
         logger.warning("Missing conf_uid or history_uid")
         return False
 
-    filepath = _get_safe_history_path(conf_uid, history_uid)
+    filepath = _get_safe_history_path(conf_uid, history_uid, user_id)
     if not os.path.exists(filepath):
         logger.warning(f"History file not found: {filepath}")
         return False
@@ -346,15 +374,18 @@ def modify_latest_message(
 
 
 def rename_history_file(
-    conf_uid: str, old_history_uid: str, new_history_uid: str
+    conf_uid: str,
+    old_history_uid: str,
+    new_history_uid: str,
+    user_id: Optional[str] = None,
 ) -> bool:
     """Rename a history file with a new history_uid"""
     if not conf_uid or not old_history_uid or not new_history_uid:
         logger.warning("Missing required parameters for rename")
         return False
 
-    old_filepath = _get_safe_history_path(conf_uid, old_history_uid)
-    new_filepath = _get_safe_history_path(conf_uid, new_history_uid)
+    old_filepath = _get_safe_history_path(conf_uid, old_history_uid, user_id)
+    new_filepath = _get_safe_history_path(conf_uid, new_history_uid, user_id)
 
     try:
         if os.path.exists(old_filepath):

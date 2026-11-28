@@ -1,6 +1,7 @@
 /** Download the current server-bound profile, including records beyond UI limits. */
 export async function downloadCompanionExport(baseUrl: string): Promise<void> {
   const response = await fetch(`${baseUrl}/api/companion/export`, {
+    credentials: "include",
     cache: "no-store",
     headers: { Accept: "application/json" },
   });

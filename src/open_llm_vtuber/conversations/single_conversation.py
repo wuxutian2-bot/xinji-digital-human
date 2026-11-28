@@ -180,6 +180,7 @@ async def process_single_conversation(
             store_message(
                 conf_uid=context.character_config.conf_uid,
                 history_uid=context.history_uid,
+                user_id=getattr(context, 'user_id', None),
                 role="human",
                 content=input_text,
                 name=context.character_config.human_name,
@@ -270,6 +271,7 @@ async def process_single_conversation(
             store_message(
                 conf_uid=context.character_config.conf_uid,
                 history_uid=context.history_uid,
+                user_id=getattr(context, 'user_id', None),
                 role="ai",
                 content=full_response,
                 name=context.character_config.character_name,

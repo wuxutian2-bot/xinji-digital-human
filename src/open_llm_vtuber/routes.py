@@ -10,9 +10,12 @@ from .asr.audio_input import MAX_UPLOAD_BYTES, decode_wav
 from .service_context import ServiceContext
 from .websocket_handler import WebSocketHandler
 from .proxy_handler import ProxyHandler
+from .auth.routes import extract_token_from_websocket, get_memory_mode
 
 
-def init_client_ws_route(default_context_cache: ServiceContext) -> APIRouter:
+def init_client_ws_route(
+    default_context_cache: ServiceContext, auth_service=None
+) -> APIRouter:
     """
     Create and return API routes for handling the `/client-ws` WebSocket connections.
 
@@ -29,11 +32,26 @@ def init_client_ws_route(default_context_cache: ServiceContext) -> APIRouter:
     @router.websocket("/client-ws")
     async def websocket_endpoint(websocket: WebSocket):
         """WebSocket endpoint for client connections"""
+        user = None
+        if get_memory_mode(default_context_cache) == "multi_user":
+            user = (
+                auth_service.get_user_by_token(extract_token_from_websocket(websocket))
+                if auth_service
+                else None
+            )
+            if user is None:
+                await websocket.close(code=4401, reason="Authentication required")
+                return
         await websocket.accept()
         client_uid = str(uuid4())
 
         try:
-            await ws_handler.handle_new_connection(websocket, client_uid)
+            await ws_handler.handle_new_connection(
+                websocket,
+                client_uid,
+                user_id=user.id if user else None,
+                user_display_name=user.display_name if user else None,
+            )
             await ws_handler.handle_websocket_communication(websocket, client_uid)
         except WebSocketDisconnect:
             await ws_handler.handle_disconnect(client_uid)

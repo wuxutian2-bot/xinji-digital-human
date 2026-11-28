@@ -123,7 +123,7 @@ function Scores({
   );
 }
 
-function Overview() {
+export function Overview() {
   const { records, profile, setTab, mutate, busy } = useCompanion();
   const [values, setValues] = useState<Partial<Record<Dimension, number>>>({});
   const [notice, setNotice] = useState("");
@@ -173,12 +173,14 @@ function Overview() {
   );
 }
 
-function Trends({
+export function Trends({
   dimension,
   setDimension,
+  compact = false,
 }: {
   dimension: Dimension;
   setDimension: (dimension: Dimension) => void;
+  compact?: boolean;
 }) {
   const { trend, records, actions, setTab, profile } = useCompanion();
   const trendHeading = useRef<HTMLHeadingElement>(null);
@@ -200,17 +202,19 @@ function Trends({
           <h3 ref={trendHeading} tabIndex={-1}>
             最近两周
           </h3>
-          <select
-            aria-label="趋势维度"
-            value={dimension}
-            onChange={(e) => setDimension(e.target.value as Dimension)}
-          >
-            {Object.entries(dimensions).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
+          {!compact && (
+            <select
+              aria-label="趋势维度"
+              value={dimension}
+              onChange={(e) => setDimension(e.target.value as Dimension)}
+            >
+              {Object.entries(dimensions).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <TrendLegend fusion={trend?.method === "kalman"} />
         {!trend ? (
@@ -230,13 +234,15 @@ function Trends({
                       {metric.observed_days}
                       <small> / 7 天</small>
                     </strong>
-                    <span>
-                      {metric.stale
-                        ? "最近没有新记录"
-                        : metric.eligible_for_decision
-                          ? "可以看看这一周的变化"
-                          : "再多记录几天，慢慢看变化"}
-                    </span>
+                    {!compact && (
+                      <span>
+                        {metric.stale
+                          ? "最近没有新记录"
+                          : metric.eligible_for_decision
+                            ? "可以看看这一周的变化"
+                            : "再多记录几天，慢慢看变化"}
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -292,77 +298,81 @@ function Trends({
           </>
         )}
       </section>
-      <section className="xj-card" aria-labelledby="xj-recent-records">
-        <div className="xj-section-head">
-          <h3 id="xj-recent-records">最近的{dimensions[dimension]}记录</h3>
-          {records.length > 0 && (
-            <button
-              className="xj-text-button"
-              onClick={() => setTab("records")}
-            >
-              查看全部记录 →
-            </button>
-          )}
-        </div>
-        {recentRecords.length ? (
-          <div className="xj-recent-records">
-            {recentRecords.map((record) => (
-              <RecordCard
-                key={`${dimension}:${record.id}`}
-                record={record}
-                dimension={dimension}
-                showTrend={() => trendHeading.current?.focus()}
-              />
-            ))}
+      {(!compact || recentRecords.length > 0) && (
+        <section className="xj-card" aria-labelledby="xj-recent-records">
+          <div className="xj-section-head">
+            <h3 id="xj-recent-records">最近的{dimensions[dimension]}记录</h3>
+            {records.length > 0 && (
+              <button
+                className="xj-text-button"
+                onClick={() => setTab("records")}
+              >
+                查看全部记录 →
+              </button>
+            )}
           </div>
-        ) : (
-          <p className="xj-muted">还没有{dimensions[dimension]}记录。</p>
-        )}
-      </section>
-      <section className="xj-card">
-        <h3>这一周，慢慢看</h3>
-        <p className="xj-muted">
-          你的记录和聊天中的系统估计分开呈现；以你的感受为准。
-        </p>
-        {trend ? (
-          Object.entries(sources).map(([source, label]) => {
-            const metric =
-              trend.sources[source as Source].dimensions[dimension];
-            const summaryMean = weighted
-              ? (metric.weighted_mean ?? null)
-              : metric.mean;
-            const summaryChange = weighted
-              ? (metric.weighted_change ?? null)
-              : metric.change;
-            return (
-              <p className="xj-week-note" key={source}>
-                <strong>{label}</strong>
-                <span>
-                  {metric.observed_days === 0
-                    ? "这一周还没有记录。"
-                    : `这一周有 ${metric.observed_days} 天${dimensions[dimension]}记录。`}
-                  {metric.observed_days > 0 &&
-                    (metric.stale
-                      ? "最近没有新记录，先不判断变化。"
-                      : !metric.eligible_for_decision || summaryMean === null
-                        ? "再多记录几天，就能更好地回顾。"
-                        : `${weighted ? "按日平滑计算，本周平滑值" : "按每天的平均分计算，本周平均"} ${(summaryMean * 10).toFixed(1)} 分（满分 10 分）。`)}
-                  {metric.eligible_for_decision &&
-                    summaryChange !== null &&
-                    `与前一周相比${Math.abs(summaryChange * 10) < 0.05 ? "基本持平。" : `${summaryChange > 0 ? "高" : "低"}了 ${Math.abs(summaryChange * 10).toFixed(1)} 分。`}`}
-                </span>
-              </p>
-            );
-          })
-        ) : (
-          <p className="xj-muted">记录一些感受后，再回来看看。</p>
-        )}
-      </section>
+          {recentRecords.length ? (
+            <div className="xj-recent-records">
+              {recentRecords.map((record) => (
+                <RecordCard
+                  key={`${dimension}:${record.id}`}
+                  record={record}
+                  dimension={dimension}
+                  showTrend={() => trendHeading.current?.focus()}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="xj-muted">还没有{dimensions[dimension]}记录。</p>
+          )}
+        </section>
+      )}
+      {(!compact || records.length > 0) && (
+        <section className="xj-card">
+          <h3>这一周，慢慢看</h3>
+          <p className="xj-muted">
+            你的记录和聊天中的系统估计分开呈现；以你的感受为准。
+          </p>
+          {trend ? (
+            Object.entries(sources).map(([source, label]) => {
+              const metric =
+                trend.sources[source as Source].dimensions[dimension];
+              const summaryMean = weighted
+                ? (metric.weighted_mean ?? null)
+                : metric.mean;
+              const summaryChange = weighted
+                ? (metric.weighted_change ?? null)
+                : metric.change;
+              return (
+                <p className="xj-week-note" key={source}>
+                  <strong>{label}</strong>
+                  <span>
+                    {metric.observed_days === 0
+                      ? "这一周还没有记录。"
+                      : `这一周有 ${metric.observed_days} 天${dimensions[dimension]}记录。`}
+                    {metric.observed_days > 0 &&
+                      (metric.stale
+                        ? "最近没有新记录，先不判断变化。"
+                        : !metric.eligible_for_decision || summaryMean === null
+                          ? "再多记录几天，就能更好地回顾。"
+                          : `${weighted ? "按日平滑计算，本周平滑值" : "按每天的平均分计算，本周平均"} ${(summaryMean * 10).toFixed(1)} 分（满分 10 分）。`)}
+                    {metric.eligible_for_decision &&
+                      summaryChange !== null &&
+                      `与前一周相比${Math.abs(summaryChange * 10) < 0.05 ? "基本持平。" : `${summaryChange > 0 ? "高" : "低"}了 ${Math.abs(summaryChange * 10).toFixed(1)} 分。`}`}
+                  </span>
+                </p>
+              );
+            })
+          ) : (
+            <p className="xj-muted">记录一些感受后，再回来看看。</p>
+          )}
+        </section>
+      )}
     </>
   );
 }
 
-function RecordCard({
+export function RecordCard({
   record,
   dimension,
   showTrend,
@@ -535,17 +545,19 @@ function RecordCard({
   );
 }
 
-function Actions() {
+export function Actions({ compact = false }: { compact?: boolean }) {
   const { actions, mutate, busy } = useCompanion();
   return (
     <>
       <ExperienceLibrary />
-      <p className="xj-muted">
-        一次只保留一个待尝试的小步骤。你可以完成它，也可以跳过；不需要解释。
-      </p>
+      {!compact && (
+        <p className="xj-muted">
+          一次只保留一个待尝试的小步骤。你可以完成它，也可以跳过；不需要解释。
+        </p>
+      )}
       {!actions.length && (
         <div className="xj-empty">
-          从“一起想办法”开始。回答下方可以保存你愿意尝试的一小步。
+          {compact ? "暂无小步骤" : "从“一起想办法”开始。回答下方可以保存你愿意尝试的一小步。"}
         </div>
       )}
       {actions.map((action) => (
@@ -615,7 +627,7 @@ function Actions() {
   );
 }
 
-function Replay({ turn }: { turn: Turn }) {
+export function Replay({ turn }: { turn: Turn }) {
   const origin =
     {
       rules: "规则决策",
@@ -671,7 +683,7 @@ function Replay({ turn }: { turn: Turn }) {
   );
 }
 
-function Trial() {
+export function Trial() {
   const { profile, mutate, busy, setTab } = useCompanion();
   const [accepted, setAccepted] = useState(profile?.consent?.accepted ?? false);
   const [retain, setRetain] = useState(

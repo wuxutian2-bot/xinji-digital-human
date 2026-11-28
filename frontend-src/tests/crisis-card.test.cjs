@@ -19,6 +19,7 @@ function harness() {
       useChatHistory: () => ({ currentHistoryUid: "h1" }),
     },
     "@/context/websocket-context": {
+      defaultBaseUrl: "http://test",
       useWebSocket: () => ({ baseUrl: "http://test", sendMessage() {} }),
     },
     "@/services/websocket-service": {
@@ -68,6 +69,8 @@ function harness() {
     );
     return module.exports;
   }
+  const { AuthProvider } = load("context/auth-context.tsx");
+  const { RouterProvider } = load("router.tsx");
   const { CrisisProvider } = load("components/companion/crisis-context.tsx");
   const { CompanionProvider } = load(
     "components/companion/companion-context.tsx",
@@ -94,18 +97,24 @@ function harness() {
     async mount(t) {
       const originalFetch = global.fetch;
       const originalWindow = global.window;
-      global.window = { location: { search: "" } };
+      global.window = {
+        location: { search: "", pathname: "/chat", protocol: "http:" },
+        addEventListener() {},
+        removeEventListener() {},
+      };
       global.fetch = async (url, options) => {
-        if (options.method === "POST")
+        if (options?.method === "POST")
           posts.push({ url, body: JSON.parse(options.body) });
         return {
           ok: !(failEvent && url.endsWith("/events")),
           json: async () =>
-            url.endsWith("/profile")
-              ? { trial_mode: false }
-              : url.endsWith("/trend")
-                ? { trend: null, review: [] }
-                : [],
+            url.endsWith("/api/auth/me")
+              ? { mode: "local_user", authenticated: true, user: null }
+              : url.endsWith("/profile")
+                ? { trial_mode: false }
+                : url.endsWith("/trend")
+                  ? { trend: null, review: [] }
+                  : [],
         };
       };
       t.after(() => {
@@ -117,12 +126,20 @@ function harness() {
       await act(async () => {
         renderer = create(
           React.createElement(
-            CrisisProvider,
+            RouterProvider,
             null,
             React.createElement(
-              CompanionProvider,
+              AuthProvider,
               null,
-              React.createElement(CrisisSupport),
+              React.createElement(
+                CrisisProvider,
+                null,
+                React.createElement(
+                  CompanionProvider,
+                  null,
+                  React.createElement(CrisisSupport),
+                ),
+              ),
             ),
           ),
           {

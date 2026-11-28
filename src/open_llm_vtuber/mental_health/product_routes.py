@@ -1,13 +1,20 @@
 """Product API for the active server-side local profile."""
 
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..auth.routes import (
+    UserStoreProvider,
+    get_memory_mode,
+    require_authenticated_user,
+)
+from ..chat_history_manager import delete_user_histories
 from .companion_store import companion_for, utc_now
 from .long_term import DIMENSIONS, SOURCES
 from .schemas import DimensionName, UserStateReport
@@ -142,17 +149,32 @@ def weekly_review(trend):
     ]
 
 
-def init_product_routes(context):
-    voices = VoicePreferences()
+def init_product_routes(context, auth_service=None, voices=None, stores=None):
+    voices = voices or VoicePreferences()
+    stores = stores or UserStoreProvider(context)
+    current_user: ContextVar = ContextVar("xinji_current_user", default=None)
 
     def no_cache(response: Response):
         response.headers["Cache-Control"] = "no-store"
 
+    async def bind_user(request: Request):
+        # Async on purpose: the ContextVar set here is copied into the worker
+        # thread that runs the synchronous endpoint handlers.
+        if get_memory_mode(context) == "multi_user":
+            current_user.set(require_authenticated_user(request, auth_service))
+        else:
+            current_user.set(None)
+
     router = APIRouter(
-        prefix="/api/companion", tags=["心迹"], dependencies=[Depends(no_cache)]
+        prefix="/api/companion",
+        tags=["心迹"],
+        dependencies=[Depends(no_cache), Depends(bind_user)],
     )
 
     def store():
+        user = current_user.get()
+        if user is not None:
+            return stores.for_user(user.id)
         agent = getattr(context, "agent_engine", None)
         # Reuse agent.companion while its memory and user binding still match.
         result = companion_for(agent)
@@ -179,11 +201,16 @@ def init_product_routes(context):
         response.headers["Cache-Control"] = "no-store"
         s = store()
         system = context.system_config
+        user = current_user.get()
         return {
-            "label": system.trial_label,
+            "label": user.display_name if user else system.trial_label,
             "trial_mode": system.trial_mode,
             "synthetic_demo": system.synthetic_demo,
             "consent": s.get("consent", "current"),
+            "multi_user": user is not None,
+            **(
+                {"user_id": user.id, "username": user.username} if user else {}
+            ),
         }
 
     @router.put("/consent")
@@ -231,6 +258,9 @@ def init_product_routes(context):
             raise HTTPException(
                 503, "自定义音色尚未完整删除，请恢复声音服务后重试。"
             ) from None
+        user = current_user.get()
+        if user is not None:
+            delete_user_histories(user.id)
         return {"ok": True}
 
     @router.get("/export")

@@ -17,6 +17,9 @@ class SystemConfig(I18nMixin):
     trial_mode: bool = False
     synthetic_demo: bool = False
     trial_label: str = Field("本机档案", min_length=1, max_length=60)
+    auth_db_path: str = Field("mental_health_memory/auth.sqlite3", min_length=1)
+    allowed_origins: list[str] = Field(default_factory=list)
+    session_ttl_seconds: int = Field(7 * 24 * 3600, ge=300, le=30 * 24 * 3600)
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "conf_version": Description(en="Configuration version", zh="配置文件版本"),

@@ -23,12 +23,18 @@ import { useInterrupt } from '@/hooks/utils/use-interrupt';
 import { useBrowser } from '@/context/browser-context';
 import { historySelectionKey, initialHistoryRequest } from '@/utils/history-session';
 import { useCrisis } from '@/components/companion/crisis-context';
+import { useAuth } from '@/context/auth-context';
 
 function WebSocketHandler({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
   const [wsState, setWsState] = useState<string>('CLOSED');
-  const [wsUrl, setWsUrl] = useLocalStorage<string>('wsUrl', defaultWsUrl);
-  const [baseUrl, setBaseUrl] = useLocalStorage<string>('baseUrl', defaultBaseUrl);
+  const auth = useAuth();
+  const isWebPage = /^https?:$/.test(window.location.protocol);
+  const [storedWsUrl, setWsUrl] = useLocalStorage<string>('wsUrl', defaultWsUrl);
+  const [storedBaseUrl, setBaseUrl] = useLocalStorage<string>('baseUrl', defaultBaseUrl);
+  // Browser pages always talk to their own origin so the login cookie applies.
+  const wsUrl = isWebPage ? defaultWsUrl : storedWsUrl;
+  const baseUrl = isWebPage ? defaultBaseUrl : storedBaseUrl;
   const { aiState, setAiState, backendSynthComplete, setBackendSynthComplete } = useAiState();
   const { setModelInfo } = useLive2DConfig();
   const { setSubtitleText } = useSubtitle();
@@ -73,7 +79,7 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
   const profileRef = useRef<string | null>(null);
   const rememberHistory = (uid: string) => {
     if (!profileRef.current) return;
-    try { sessionStorage.setItem(historySelectionKey(wsUrl, profileRef.current), uid); } catch { /* Storage may be disabled. */ }
+    try { sessionStorage.setItem(historySelectionKey(wsUrl, `${auth.user?.id ?? 'local'}:${profileRef.current}`), uid); } catch { /* Storage may be disabled. */ }
   };
 
   const handleControlMessage = useCallback((controlText: string) => {
@@ -266,7 +272,7 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
           if (awaitingHistory.current && profileRef.current) {
             awaitingHistory.current = false;
             let preferred: string | null = null;
-            try { preferred = sessionStorage.getItem(historySelectionKey(wsUrl, profileRef.current)); } catch { /* Use latest history if storage is disabled. */ }
+            try { preferred = sessionStorage.getItem(historySelectionKey(wsUrl, `${auth.user?.id ?? 'local'}:${profileRef.current}`)); } catch { /* Use latest history if storage is disabled. */ }
             wsService.sendMessage(initialHistoryRequest(message.histories, preferred));
           }
         }
@@ -349,14 +355,27 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
   }, [wsUrl, aiState, addAudioTask, stopCurrentAudioAndLipSync, appendHumanMessage, baseUrl, bgUrlContext, setAiState, setConfName, setConfUid, setConfigFiles, setCurrentHistoryUid, setHistoryList, setMessages, setModelInfo, setSubtitleText, startMic, stopMic, setSelfUid, setGroupMembers, setIsOwner, backendSynthComplete, setBackendSynthComplete, clearResponse, handleControlMessage, appendOrUpdateToolCallMessage, interrupt, setBrowserViewData, t]);
 
   useEffect(() => {
-    wsService.connect(wsUrl);
-  }, [wsUrl]);
+    if (auth.loading) return;
+    if (!auth.authenticated) {
+      wsService.disconnect();
+      return;
+    }
+    let target = wsUrl;
+    try {
+      // Cross-origin clients (dev server, desktop shell) cannot send the cookie.
+      if (auth.token && new URL(wsUrl).host !== window.location.host) {
+        target = `${wsUrl}${wsUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(auth.token)}`;
+      }
+    } catch { /* Keep the plain URL if it cannot be parsed. */ }
+    wsService.connect(target);
+  }, [wsUrl, auth.loading, auth.authenticated, auth.token, auth.user?.id]);
 
   useEffect(() => {
     const stateSubscription = wsService.onStateChange((state) => {
       setWsState(state);
       if (state === 'CLOSED') {
         awaitingHistory.current = true;
+        profileRef.current = null;
         stopCurrentAudioAndLipSync();
         audioTaskQueue.clearQueue();
         clearResponse();

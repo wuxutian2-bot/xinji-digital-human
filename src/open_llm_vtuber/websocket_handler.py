@@ -149,7 +149,11 @@ class WebSocketHandler:
             await asyncio.gather(task, return_exceptions=True)
 
     async def handle_new_connection(
-        self, websocket: WebSocket, client_uid: str
+        self,
+        websocket: WebSocket,
+        client_uid: str,
+        user_id: Optional[str] = None,
+        user_display_name: Optional[str] = None,
     ) -> None:
         """
         Handle new WebSocket connection setup
@@ -163,7 +167,10 @@ class WebSocketHandler:
         """
         try:
             session_service_context = await self._init_service_context(
-                websocket.send_text, client_uid
+                websocket.send_text,
+                client_uid,
+                user_id=user_id,
+                user_display_name=user_display_name,
             )
 
             await self._store_client_data(
@@ -216,6 +223,7 @@ class WebSocketHandler:
                     "conf_name": session_service_context.character_config.conf_name,
                     "conf_uid": session_service_context.character_config.conf_uid,
                     "client_uid": client_uid,
+                    "user_id": session_service_context.user_id,
                 }
             )
         )
@@ -228,7 +236,11 @@ class WebSocketHandler:
         await websocket.send_text(json.dumps({"type": "control", "text": mic_control}))
 
     async def _init_service_context(
-        self, send_text: Callable, client_uid: str
+        self,
+        send_text: Callable,
+        client_uid: str,
+        user_id: Optional[str] = None,
+        user_display_name: Optional[str] = None,
     ) -> ServiceContext:
         """Initialize service context for a new session by cloning the default context"""
         session_service_context = ServiceContext()
@@ -250,7 +262,10 @@ class WebSocketHandler:
             tool_adapter=self.default_context_cache.tool_adapter,
             send_text=send_text,
             client_uid=client_uid,
+            user_id=user_id,
         )
+        if user_display_name:
+            session_service_context.character_config.human_name = user_display_name
         return session_service_context
 
     async def handle_websocket_communication(
@@ -317,6 +332,21 @@ class WebSocketHandler:
                     )
                 )
                 return
+        if (
+            context
+            and getattr(context, "user_id", None)
+            and msg_type
+            in {"add-client-to-group", "remove-client-from-group", "ai-speak-signal"}
+        ):
+            await websocket.send_text(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "message": "账号模式下不启用群聊，以保护每位用户的私密对话。",
+                    }
+                )
+            )
+            return
         if not msg_type:
             logger.warning("Message received without type")
             return
@@ -465,7 +495,9 @@ class WebSocketHandler:
     ) -> None:
         """Handle request for chat history list"""
         context = self.client_contexts[client_uid]
-        histories = get_history_list(context.character_config.conf_uid)
+        histories = get_history_list(
+            context.character_config.conf_uid, user_id=context.user_id
+        )
         await websocket.send_text(
             json.dumps({"type": "history-list", "histories": histories})
         )
@@ -485,6 +517,7 @@ class WebSocketHandler:
         context.agent_engine.set_memory_from_history(
             conf_uid=context.character_config.conf_uid,
             history_uid=history_uid,
+            user_id=context.user_id,
         )
 
         messages = [
@@ -492,6 +525,7 @@ class WebSocketHandler:
             for msg in get_history(
                 context.character_config.conf_uid,
                 history_uid,
+                user_id=context.user_id,
             )
             if msg["role"] != "system"
         ]
@@ -511,12 +545,15 @@ class WebSocketHandler:
         """Handle creation of new chat history"""
         await self._cancel_before_history_change(client_uid)
         context = self.client_contexts[client_uid]
-        history_uid = create_new_history(context.character_config.conf_uid)
+        history_uid = create_new_history(
+            context.character_config.conf_uid, user_id=context.user_id
+        )
         if history_uid:
             context.history_uid = history_uid
             context.agent_engine.set_memory_from_history(
                 conf_uid=context.character_config.conf_uid,
                 history_uid=history_uid,
+                user_id=context.user_id,
             )
             await websocket.send_text(
                 json.dumps(
@@ -541,6 +578,7 @@ class WebSocketHandler:
         success = delete_history(
             context.character_config.conf_uid,
             history_uid,
+            user_id=context.user_id,
         )
         await websocket.send_text(
             json.dumps(
@@ -701,6 +739,7 @@ class WebSocketHandler:
                     "conf_name": context.character_config.conf_name,
                     "conf_uid": context.character_config.conf_uid,
                     "client_uid": client_uid,
+                    "user_id": getattr(context, "user_id", None),
                 }
             )
         )

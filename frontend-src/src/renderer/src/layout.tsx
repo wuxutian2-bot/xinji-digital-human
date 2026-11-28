@@ -1,16 +1,9 @@
 const isElectron = window.api !== undefined;
 
-const getAppHeight = () => {
-  if (typeof window !== 'undefined' && /Mobi|Android/i.test(navigator.userAgent)) {
-    return `${window.innerHeight}px`;
-  }
-  return isElectron ? 'calc(100vh - 30px)' : '100vh';
-};
-
 export const layoutStyles = {
   appContainer: {
-    width: '100vw',
-    height: getAppHeight(),
+    width: '100%',
+    height: '100%',
     bg: '#06152D',
     color: '#EAF4FF',
     overflow: 'hidden',

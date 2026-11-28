@@ -24,6 +24,9 @@ import { toaster } from "@/components/ui/toaster";
 import { useCrisis } from "./crisis-context";
 import type { CrisisNotice } from "@/utils/crisis-support";
 import { downloadCompanionExport } from "@/utils/companion-export";
+import { useAuth } from "@/context/auth-context";
+import { useRouter } from "@/router";
+import type { RoutePath } from "@/router";
 
 type Tab = "overview" | "trend" | "records" | "actions" | "replay" | "trial";
 interface CompanionContextValue {
@@ -69,6 +72,10 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const { crisis, dismiss } = useCrisis();
+  const auth = useAuth();
+  const { navigate } = useRouter();
+  const authenticated = auth.authenticated;
+  const refreshAuth = auth.refreshAuth;
   const [records, setRecords] = useState<StateRecord[]>([]);
   const [trend, setTrend] = useState<Trend | null>(null);
   const [review, setReview] = useState<string[]>([]);
@@ -95,10 +102,12 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
     async <T,>(path: string, method = "GET", body?: unknown): Promise<T> => {
       const response = await fetch(`${baseUrl}/api/companion${path}`, {
         method,
+        credentials: "include",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      if (response.status === 401) void refreshAuth();
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(
@@ -109,10 +118,14 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
       }
       return response.json();
     },
-    [baseUrl],
+    [baseUrl, refreshAuth],
   );
   const refresh = useCallback(async () => {
     const revision = ++generation.current;
+    if (!authenticated) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [p, r, t, ts, a, e, v] = await Promise.all([
@@ -140,7 +153,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (revision === generation.current) setLoading(false);
     }
-  }, [api]);
+  }, [api, authenticated]);
   useEffect(() => {
     setProfile(null);
     setVoice(null);
@@ -281,13 +294,22 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
       });
     });
   };
+  const pageFor: Record<Tab, RoutePath> = {
+    overview: "/insights",
+    trend: "/insights",
+    records: "/insights",
+    actions: "/journey",
+    replay: "/replay",
+    trial: "/settings",
+  };
+  // Former dialog entry points now open the matching full page.
   const show = (next: Tab = "overview") => {
-    setTab(
+    const target =
       profile?.trial_mode && !profile.consent?.accepted && next !== "replay"
         ? "trial"
-        : next,
-    );
-    setOpen(true);
+        : next;
+    setTab(target);
+    navigate(pageFor[target]);
     void refresh();
   };
   return (

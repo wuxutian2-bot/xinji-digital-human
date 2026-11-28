@@ -2,7 +2,7 @@ import { defineConfig, normalizePath } from 'vite';
 import path from 'path';
 import react from '@vitejs/plugin-react-swc';
 
-const createConfig = async (outDir: string) => ({
+const createConfig = async (outDir: string, base = './') => ({
   plugins: [
     (await import('vite-plugin-static-copy')).viteStaticCopy({
       targets: [
@@ -47,7 +47,7 @@ const createConfig = async (outDir: string) => ({
   },
   root: path.join(__dirname, "src/renderer"),
   publicDir: path.join(__dirname, "src/renderer/public"),
-  base: "./",
+  base,
   server: {
     port: 3000,
   },
@@ -68,7 +68,7 @@ const createConfig = async (outDir: string) => ({
 
 export default defineConfig(async ({ mode }) => {
   if (mode === 'web') {
-    return createConfig('dist/web');
+    return createConfig('dist/web', '/');
   }
   return createConfig('dist/renderer');
 });

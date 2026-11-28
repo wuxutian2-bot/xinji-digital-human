@@ -91,7 +91,7 @@ class MentalHealthMemoryConfig(I18nMixin, BaseModel):
     """Local structured psychological-state memory configuration."""
 
     enabled: bool = True
-    mode: Literal["history", "local_user"] = "history"
+    mode: Literal["history", "local_user", "multi_user"] = "history"
     user_id: str | None = Field(None, min_length=1, max_length=128)
     sqlite_path: str = "mental_health_memory/states.sqlite3"
     storage_path: str = Field(

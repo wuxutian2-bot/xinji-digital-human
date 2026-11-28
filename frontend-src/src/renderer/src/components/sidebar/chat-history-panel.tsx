@@ -32,14 +32,7 @@ function EmptySanctuaryGuide(): JSX.Element {
         />
         <div className="xj-sanctuary-top">
           <div className="xj-sanctuary-top-copy">
-            <span className="xj-sanctuary-tag">
-              <img src="/ppt-assets/shield.png" alt="" aria-hidden="true" />
-              四项原创增量 · 让陪伴有记忆、有分寸
-            </span>
             <h3>持续支持，记住经历也听懂当下</h3>
-            <p>
-              不必整理好情绪才开口。六角色智能体协同仲裁，优先尊重你此刻的诉求：
-            </p>
           </div>
           <img
             className="xj-sanctuary-hero-chibi"
@@ -56,8 +49,8 @@ function EmptySanctuaryGuide(): JSX.Element {
           >
             <img src="/ppt-assets/chibi-wink.png" alt="" aria-hidden="true" />
             <div className="xj-pillar-text">
-              <strong>01 | 先听我说 · 支持性倾听</strong>
-              <span>Calm 柔和语调 · 专注倾听不急着给建议</span>
+              <strong>先听我说</strong>
+              <span>专注倾听</span>
             </div>
           </button>
           <button
@@ -67,8 +60,8 @@ function EmptySanctuaryGuide(): JSX.Element {
           >
             <img src="/ppt-assets/chibi-book.png" alt="" aria-hidden="true" />
             <div className="xj-pillar-text">
-              <strong>02 | 帮我梳理 · 反映与澄清</strong>
-              <span>Warm 共情语调 · 结合跨日记忆理清脉络</span>
+              <strong>帮我梳理</strong>
+              <span>理清脉络</span>
             </div>
           </button>
           <button
@@ -78,16 +71,12 @@ function EmptySanctuaryGuide(): JSX.Element {
           >
             <img src="/ppt-assets/chibi-checklist.png" alt="" aria-hidden="true" />
             <div className="xj-pillar-text">
-              <strong>03 | 一起想办法 · 共同解决问题</strong>
-              <span>Warm 稳定语调 · 拆解并保存微小小步骤</span>
+              <strong>一起想办法</strong>
+              <span>拆解小步骤</span>
             </div>
           </button>
         </div>
         <div className="xj-sanctuary-prompts">
-          <small>
-            <img src="/ppt-assets/crystal-ball.png" alt="" aria-hidden="true" />
-            同一个人，不同诉求，需要不同的回应（示例输入）：
-          </small>
           <ul>
             <li>“这周事情堆在一起有点累，先别给建议，我想先说说。”</li>
             <li>“现在可以给我一些建议了，明天怎么迈出第一小步？”</li>
@@ -96,7 +85,7 @@ function EmptySanctuaryGuide(): JSX.Element {
         <div className="xj-sanctuary-footer">
           <span>{t('sidebar.noMessages')}</span>
           <button type="button" className="xj-text-button" onClick={() => show('trend')}>
-            查看跨日记忆与六角色仲裁 ›
+            查看跨日记忆 ›
           </button>
         </div>
       </div>

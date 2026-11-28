@@ -73,7 +73,10 @@ export function VisualListening() {
           }
           timer = window.setTimeout(capture, 250);
         };
-        worker.postMessage({ assets: new URL('./libs/visual', document.baseURI).href });
+        const visualBase = window.location.protocol === 'file:'
+        ? new URL('./libs/visual', document.baseURI).href
+        : new URL(`${import.meta.env.BASE_URL}libs/visual`, window.location.origin).href;
+      worker.postMessage({ assets: visualBase });
       } catch { fail(); }
     };
     void start();

@@ -33,7 +33,7 @@ if (typeof window !== 'undefined') {
   const loadLive2DCore = () => {
     return new Promise<void>((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = './libs/live2dcubismcore.js'; // Path to the copied script
+      script.src = `${import.meta.env.BASE_URL}libs/live2dcubismcore.js`; // Path to the copied script
       script.onload = () => {
         console.log('Live2D Cubism Core loaded successfully.');
         resolve();
