@@ -364,7 +364,7 @@ class VoiceRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(CompanionStore(other).get("voice_preference", "current"))
 
     async def test_agent_reads_changed_preference_on_next_turn(self):
-        from test_companion_product import CompanionProductTests
+        from tests.test_companion_product import CompanionProductTests
         from open_llm_vtuber.agent.input_types import BatchInput, TextData, TextSource
 
         fixture = CompanionProductTests()
@@ -386,7 +386,7 @@ class VoiceRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(outputs[0].actions.voice_instruction)
 
     async def test_distress_and_crisis_replies_keep_intended_voice(self):
-        from test_companion_product import CompanionProductTests
+        from tests.test_companion_product import CompanionProductTests
         from open_llm_vtuber.agent.input_types import BatchInput, TextData, TextSource
 
         fixture = CompanionProductTests()
@@ -470,7 +470,6 @@ class VoiceRoutesTests(unittest.IsolatedAsyncioTestCase):
 
         # Test TTSTaskManager ordered delivery + mid-stream interrupt + next-turn recovery
         manager = TTSTaskManager()
-        import json
         sent = []
 
         async def ws_send(raw):
@@ -528,7 +527,8 @@ class VoiceRoutesTests(unittest.IsolatedAsyncioTestCase):
                     pass
 
             async def async_stream_wav_chunks(self, text, **kwargs):
-                import io, wave
+                import io
+                import wave
                 buf = io.BytesIO()
                 with wave.open(buf, "wb") as w:
                     w.setnchannels(1)

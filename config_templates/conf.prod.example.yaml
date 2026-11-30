@@ -2,7 +2,7 @@
 # 说明：
 # 1. 优先路由至本地 RTX 5060（127.0.0.1:8000 ORPO 与 127.0.0.1:8080 Breeze-TTS），受单并发保护；
 # 2. 本地离线、超时或并发已满时，仅在用户已同意云端处理的前提下自动降级至 DeepSeek + Edge TTS；
-# 3. 真实密钥请通过环境变量（如 DEEPSEEK_API_KEY）注入，切勿提交真实密钥至 Git。
+# 3. 在服务器 /opt/xinji/.env 中提供 LOCAL_ORPO_API_KEY 和 DEEPSEEK_API_KEY，切勿提交真实密钥。
 
 system_config:
   conf_version: 'v1.2.1'
@@ -14,8 +14,9 @@ system_config:
   frontend_dir: 'frontend-src/dist/web'
   enable_proxy: false
   trial_mode: false
+  # 填写公网 HTTPS 来源 https://xinji202611.cc。
   allowed_origins:
-    - 'https://your-domain.example.com'
+    - 'https://xinji202611.cc'
 
 character_config:
   conf_name: 'mental_health_prod'
@@ -88,7 +89,7 @@ character_config:
       model_type: 'sense_voice'
       sense_voice: './models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx'
       tokens: './models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/tokens.txt'
-      num_threads: 4
+      num_threads: 2
       use_itn: true
       provider: 'cpu'
 
@@ -101,6 +102,8 @@ character_config:
       cfg_scale: 1.0
       seed: 42
       timeout: 60
+      connect_timeout: 2.0
+      stream_chunks: false
       max_concurrency: 1
       voices_dir: null
       fallback_edge_voice: 'zh-CN-XiaoxiaoNeural'

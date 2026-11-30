@@ -1,0 +1,16 @@
+# Public frpc control connections use 7000/tcp only.
+bindAddr = "0.0.0.0"
+bindPort = 7000
+
+# The VPS application reaches the GPU services via loopback.
+# Never open 8000/tcp, 8080/tcp, or 12393/tcp in the public firewall.
+proxyBindAddr = "127.0.0.1"
+allowPorts = [{ single = 8000 }, { single = 8080 }]
+userConnTimeout = 2
+
+auth.method = "token"
+auth.token = "{{ .Envs.FRP_TOKEN }}"
+auth.additionalScopes = ["HeartBeats", "NewWorkConns"]
+transport.tls.force = true
+transport.tls.certFile = "/etc/frp/tls/server.crt"
+transport.tls.keyFile = "/etc/frp/tls/server.key"

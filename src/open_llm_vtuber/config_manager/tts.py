@@ -695,6 +695,7 @@ class BreezeTTSConfig(I18nMixin):
     cfg_scale: float = Field(1.0, ge=0, le=10, allow_inf_nan=False)
     seed: int = Field(42, ge=0, le=2147483647)
     timeout: float = Field(60.0, gt=0, allow_inf_nan=False)
+    connect_timeout: float = Field(2.0, gt=0, allow_inf_nan=False)
     max_concurrency: int = Field(1, ge=1, le=16)
     style_instructions: Dict[str, str] = Field(default_factory=dict)
     presets: Dict[str, BreezeVoicePreset] = Field(default_factory=dict)

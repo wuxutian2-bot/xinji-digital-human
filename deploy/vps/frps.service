@@ -1,0 +1,21 @@
+[Unit]
+Description=FRP server for the Xinji GPU node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xinji
+Group=xinji
+EnvironmentFile=/opt/xinji/.env
+UnsetEnvironment=LOCAL_ORPO_API_KEY DEEPSEEK_API_KEY
+ExecStartPre=/bin/sh -c 'test -n "$$FRP_TOKEN"'
+ExecStartPre=/usr/local/bin/frps verify -c /etc/frp/frps.toml
+ExecStart=/usr/local/bin/frps -c /etc/frp/frps.toml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

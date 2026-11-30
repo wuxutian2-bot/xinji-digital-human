@@ -8,17 +8,23 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from fastapi import FastAPI
 
 from open_llm_vtuber.agent.agent_factory import AgentFactory
 from open_llm_vtuber.agent.input_types import BatchInput, TextData, TextSource
-from open_llm_vtuber.config_manager import Config, TTSPreprocessorConfig, read_yaml
+from open_llm_vtuber.auth import AuthService
+from open_llm_vtuber.auth.routes import init_auth_routes
+from open_llm_vtuber.config_manager import Config, read_yaml
+from open_llm_vtuber.conversations.single_conversation import process_single_conversation
+from open_llm_vtuber.message_handler import message_handler
 from open_llm_vtuber.mental_health.dialogue_client import (
     CLOUD_CONSENT_CTX,
     DialogueClient,
     reset_local_gates,
 )
+from open_llm_vtuber.mental_health.product_routes import init_product_routes
 from open_llm_vtuber.mental_health.sqlite_memory import SqlitePsychologicalMemoryService
-from open_llm_vtuber.tts.breeze_tts import TTSEngine, reset_breeze_gates
+from open_llm_vtuber.tts.breeze_tts import TTSEngine, pcm_to_wav, reset_breeze_gates
 
 
 class FakeLLM:
@@ -31,6 +37,7 @@ class FakeLLM:
 
     async def chat_completion(self, messages, system=None, tools=None):
         self.calls += 1
+        self.last_messages = messages
         if self.delay:
             await asyncio.sleep(self.delay)
         if self.fail_before:
@@ -119,7 +126,6 @@ class PublicFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_6_cloud_consent_declined_crisis_local_and_account_isolation(self):
         with TemporaryDirectory() as tmp:
             db_path = str(Path(tmp) / "states.sqlite3")
-            mem_a = SqlitePsychologicalMemoryService(db_path, "user-a")
             mem_b = SqlitePsychologicalMemoryService(db_path, "user-b")
             cfg = Config.model_validate(
                 read_yaml(str(Path(__file__).resolve().parents[1] / "config_templates/conf.prod.example.yaml"))
@@ -177,22 +183,167 @@ class PublicFallbackTests(unittest.IsolatedAsyncioTestCase):
                 fallback_edge_voice="zh-CN-XiaoxiaoNeural",
                 transport=httpx.MockTransport(broken_transport),
             )
-            engine.cache_dir = Path(tmp)
             with patch(
-                "open_llm_vtuber.tts.edge_tts.TTSEngine.async_generate_audio",
+                "open_llm_vtuber.tts.edge_tts.TTSEngine.async_generate_audio_with_options",
                 new_callable=AsyncMock,
                 return_value=str(Path(tmp) / "edge.mp3"),
             ) as edge_mock:
-                from open_llm_vtuber.mental_health.dialogue_client import CLOUD_CONSENT_CTX
-
                 tok = CLOUD_CONSENT_CTX.set(True)
                 try:
-                    path = await engine.async_generate_audio("测试降级")
+                    path = await engine.async_generate_audio_with_options(
+                        "测试降级", "voice_test", speed=0.85
+                    )
                     self.assertTrue(path.endswith("edge.mp3"))
                     self.assertEqual(engine.last_tts_route, "fallback_edge")
-                    edge_mock.assert_awaited_once()
+                    edge_mock.assert_awaited_once_with("测试降级", "voice_test", speed=0.85)
                 finally:
                     CLOUD_CONSENT_CTX.reset(tok)
+
+    async def test_breeze_uses_separate_connect_and_synthesis_timeouts(self):
+        timeouts = []
+
+        def transport(request):
+            timeouts.append(request.extensions["timeout"])
+            return httpx.Response(200, content=b"\x01\x10")
+
+        engine = TTSEngine(
+            "xinji_bright", timeout=60.0, connect_timeout=1.25,
+            transport=httpx.MockTransport(transport),
+        )
+        await engine.synthesize_wav("测试")
+        with engine._sync_client() as client:
+            client.get("/health").raise_for_status()
+        self.assertEqual(timeouts[0]["connect"], 1.25)
+        self.assertEqual(timeouts[0]["read"], 3.0)
+        self.assertEqual(timeouts[1:], [{"connect": 1.25, "read": 60.0, "write": 60.0, "pool": 60.0}] * 2)
+
+    async def test_public_account_consent_applies_on_next_turn_and_crisis_stays_local(self):
+        with TemporaryDirectory() as tmp:
+            config = Config.model_validate(read_yaml("config_templates/conf.prod.example.yaml"))
+            character = config.character_config
+            health = character.agent_config.agent_settings.mental_health_agent
+            health.memory.sqlite_path = str(Path(tmp) / "states.sqlite3")
+            health.estimator = "rule"
+            model = SimpleNamespace(emo_map={"neutral": 0})
+            context = SimpleNamespace(
+                system_config=config.system_config,
+                character_config=character,
+                live2d_model=model,
+                history_uid="",
+                asr_engine=None,
+                translate_engine=None,
+            )
+            local_audio_hits = 0
+            local_audio_up = False
+
+            def breeze_transport(request):
+                nonlocal local_audio_hits
+                if request.url.path == "/health":
+                    return httpx.Response(200)
+                local_audio_hits += 1
+                if not local_audio_up:
+                    raise httpx.ConnectTimeout("Tunnel down")
+                return httpx.Response(200, content=b"\x01\x10" * 960)
+
+            context.tts_engine = TTSEngine(
+                **character.tts_config.breeze_tts.model_dump(),
+                transport=httpx.MockTransport(breeze_transport),
+            )
+            app = FastAPI()
+            auth = AuthService(str(Path(tmp) / "auth.sqlite3"))
+            app.include_router(init_auth_routes(context, auth))
+            app.include_router(init_product_routes(context, auth_service=auth))
+
+            async def edge_audio(text, name, *, speed):
+                path = Path(tmp) / f"{name}.wav"
+                path.write_bytes(pcm_to_wav(b"\x01\x10" * 960))
+                return str(path)
+
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app), base_url="http://test"
+            ) as client:
+                registered = await client.post("/api/auth/register", json={
+                    "username": "fallback-user", "password": "test-passphrase-42",
+                })
+                self.assertEqual(registered.status_code, 201)
+                uid = registered.json()["user"]["id"]
+                profile = (await client.get("/api/companion/profile")).json()
+                self.assertIsNone(profile["consent"])
+                self.assertTrue(profile["cloud_fallback_available"])
+                self.assertFalse(profile["allow_cloud_processing"])
+                context.agent_engine = AgentFactory.create_agent(
+                    "mental_health_agent",
+                    {"mental_health_agent": health.model_dump()},
+                    {}, character.persona_prompt, live2d_model=model,
+                    tts_preprocessor_config=character.tts_preprocessor_config,
+                    user_id=uid,
+                )
+                local = FakeLLM(fail_before=True)
+                cloud = FakeLLM(["云端回复。"])
+                dialogue = context.agent_engine._llm
+                dialogue._client = local
+                dialogue._fallback_client = cloud
+                sent = []
+
+                async def send(raw):
+                    payload = json.loads(raw)
+                    sent.append(payload)
+                    if payload["type"] == "backend-synth-complete":
+                        message_handler.handle_message("c1", {"type": "frontend-playback-complete"})
+
+                async def turn(text):
+                    sent.clear()
+                    return await asyncio.wait_for(
+                        process_single_conversation(context, send, "c1", text), timeout=10
+                    )
+
+                with patch(
+                    "open_llm_vtuber.tts.edge_tts.TTSEngine.async_generate_audio_with_options",
+                    new_callable=AsyncMock, side_effect=edge_audio,
+                ) as edge:
+                    denied = await turn("今天有点累")
+                    self.assertIn("我的心迹 → 数据与隐私", denied)
+                    self.assertEqual(cloud.calls, 0)
+                    edge.assert_not_awaited()
+
+                    update = await client.put("/api/companion/consent", json={
+                        "accepted": True, "adult_confirmed": True, "allow_cloud_processing": True,
+                    })
+                    self.assertEqual(update.status_code, 200)
+                    local_audio_up = True
+                    before_cloud = local_audio_hits
+                    self.assertEqual(await turn("今天还是有点累"), "云端回复。")
+                    self.assertEqual(cloud.calls, 1)
+                    edge.assert_awaited_once()
+                    self.assertEqual(local_audio_hits, before_cloud)
+                    self.assertTrue(any(message.get("audio") for message in sent))
+                    self.assertFalse(CLOUD_CONSENT_CTX.get())
+
+                    local_audio_up = False
+                    edge.reset_mock()
+                    await turn("我不想活了，想结束生命。")
+                    self.assertTrue(any(message["type"] == "crisis-support" for message in sent))
+                    self.assertEqual(local.calls, 2)
+                    self.assertEqual(cloud.calls, 1)
+                    edge.assert_not_awaited()
+                    self.assertFalse(CLOUD_CONSENT_CTX.get())
+
+                    # Simulate a session reopened with a crisis message in legacy history.
+                    legacy_crisis = "我不想活了，想结束生命。"
+                    context.agent_engine._memory.append({"role": "user", "content": legacy_crisis})
+                    context.agent_engine._interaction_session.pop("safety", None)
+                    self.assertEqual(await turn("今天我想聊聊上课的压力"), "云端回复。")
+                    self.assertEqual(cloud.calls, 2)
+                    self.assertNotIn(legacy_crisis, json.dumps(cloud.last_messages, ensure_ascii=False))
+                    edge.assert_awaited_once()
+
+                    local.fail_before = False
+                    local_audio_up = True
+                    edge.reset_mock()
+                    await turn("今天感觉好多了")
+                    self.assertEqual(dialogue.last_route, "local_orpo")
+                    self.assertEqual(context.tts_engine.last_tts_route, "breeze")
+                    edge.assert_not_awaited()
 
 
 class _MockSSEServer:
@@ -303,7 +454,7 @@ class RealHTTPFallbackAndConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         cloud_url = await cloud_srv.start()
         report = {"cases": {}, "peak_local_in_flight": 0}
         try:
-            def _make_dc(url=local_url, fallback_url=cloud_url, probe_timeout=0.35):
+            def _make_dc(url=local_url, fallback_url=cloud_url, probe_timeout=2.0):
                 return DialogueClient(
                     model="mental-health-orpo",
                     base_url=url,
@@ -351,12 +502,13 @@ class RealHTTPFallbackAndConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
                 # 3. Pre-first-chunk timeout -> cloud fallback
                 local_srv.delay = 0.8
-                res3 = await _collect(dc_a)
+                dc_slow = _make_dc(probe_timeout=0.25)
+                res3 = await _collect(dc_slow)
                 self.assertEqual(res3, "首包完成")
-                self.assertEqual(dc_a.last_route, "fallback_deepseek")
+                self.assertEqual(dc_slow.last_route, "fallback_deepseek")
                 self.assertEqual(cloud_srv.hits, 2)
                 local_srv.delay = 0.0
-                report["cases"]["3_pre_first_timeout"] = {"route": dc_a.last_route, "cloud_hits": cloud_srv.hits}
+                report["cases"]["3_pre_first_timeout"] = {"route": dc_slow.last_route, "cloud_hits": cloud_srv.hits}
 
                 # 4. Local HTTP 500 -> cloud fallback (never Error calling...)
                 local_srv.mode = "http_500"

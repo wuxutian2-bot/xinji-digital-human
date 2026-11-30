@@ -234,6 +234,13 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
         user = current_user.get()
         consent_data = s.get("consent", "current")
         eff = s.effective_consent()
+        try:
+            agent_settings = context.character_config.agent_config.agent_settings
+            cloud_fallback_available = (
+                agent_settings.mental_health_agent.dialogue.fallback is not None
+            )
+        except AttributeError:
+            cloud_fallback_available = False
         return {
             "label": user.display_name if user else system.trial_label,
             "trial_mode": system.trial_mode,
@@ -243,6 +250,7 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
             "adult_confirmed": eff["adult_confirmed"],
             "can_participate": eff["can_participate"],
             "allow_cloud_processing": eff["allow_cloud_processing"],
+            "cloud_fallback_available": cloud_fallback_available,
             "local_queue_supported": True,
             "multi_user": user is not None,
             **(

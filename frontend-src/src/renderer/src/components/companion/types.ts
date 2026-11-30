@@ -247,6 +247,8 @@ export interface Profile {
   label: string;
   trial_mode: boolean;
   synthetic_demo: boolean;
+  user_id?: string;
+  cloud_fallback_available?: boolean;
   consent: {
     accepted: boolean;
     adult_confirmed?: boolean;

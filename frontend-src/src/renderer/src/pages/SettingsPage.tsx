@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/auth-context";
 import { useCompanion } from "@/components/companion/companion-context";
+import { CLOUD_CONSENT_LABEL } from "@/components/companion/cloud-consent";
 import { useWebSocket } from "@/context/websocket-context";
 import { useRouter } from "@/router";
 import { PageShell } from "./page-shell";
@@ -236,12 +237,10 @@ function PrivacyDataCard() {
                 checked={allowCloud}
                 onChange={(e) => setAllowCloud(e.target.checked)}
               />
-              <span>
-                允许在本地模型/语音不可用时使用云端备援（可选；未勾选则严格禁止外发）
-              </span>
+              <span>{CLOUD_CONSENT_LABEL}</span>
             </label>
             <p className="xp-muted" style={{ margin: 0 }}>
-              数据出境/外发说明：感受记录与对话记忆默认仅保留在本地数据库；仅当您同时确认成年、同意参与并勾选“允许云端备援”时，才会在本地服务不可用时将当前请求发送至云端备援接口。
+              确认成年、同意使用并开启云端兜底后，兜底时对话所需的文字会发送给 DeepSeek，待朗读的回复文字会发送给 Edge TTS。保存后从下一轮对话起生效。
             </p>
             <button
               type="button"
@@ -377,7 +376,7 @@ export function SettingsPage() {
   return (
     <PageShell
       art="/ui-art/settings-banner.jpg"
-      title={`个人中心 · ${displayName}`}
+      title={`我的心迹 · ${displayName}`}
       pills={
         auth.multiUser && auth.user?.username
           ? [{ label: "账号", value: auth.user.username, accent: "cyan" }]

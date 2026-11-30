@@ -1,0 +1,23 @@
+[Unit]
+Description=Xinji public service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xinji
+Group=xinji
+WorkingDirectory=/opt/xinji
+EnvironmentFile=/opt/xinji/.env
+Environment=PYTHONUTF8=1
+ExecStartPre=/opt/xinji/.venv/bin/python /opt/xinji/scripts/check_prod_config.py --config /opt/xinji/conf.prod.yaml
+ExecStart=/opt/xinji/.venv/bin/python run_server.py --config /opt/xinji/conf.prod.yaml
+Restart=always
+RestartSec=5
+MemoryHigh=1800M
+MemoryMax=2200M
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -4,6 +4,8 @@
 
 项目持续探索长期状态追踪、个性化支持与自然交互，提供前后端源码、配置模板、评测工具和开发文档。
 
+**[在线体验心迹](https://xinji202611.cc/)**
+
 ## 核心链路
 
 ```
@@ -36,6 +38,7 @@
 
 - [产品功能与运行入口](docs/companion_product.md)
 - [运行与验证说明](docs/mental_health_runtime.md)
+- [公网部署说明](deploy/vps/README.md)
 - [daily_v3 长期状态](docs/mental_health_daily_v3.md) · [Kalman 多源状态估计](docs/mental_health_daily_v3_kalman.md)
 - [ONNX 状态与诉求估计评测](docs/mental_health_state_intent_onnx_eval.md)
 - [倾听动作与本地视觉交互](docs/plans/2026-11-27-listening-feedback.md)

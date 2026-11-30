@@ -672,7 +672,7 @@ class WebSocketHandler:
         context = self.client_contexts[client_uid]
         config_files = (
             []
-            if context.system_config.trial_mode
+            if context.system_config.trial_mode or context.user_id is not None
             else scan_config_alts_directory(context.system_config.config_alts_dir)
         )
         await websocket.send_text(
@@ -686,6 +686,11 @@ class WebSocketHandler:
         config_file_name = data.get("file")
         if config_file_name:
             context = self.client_contexts[client_uid]
+            if context.user_id is not None:
+                await websocket.send_text(
+                    json.dumps({"type": "error", "message": "公网账号使用统一服务配置。"})
+                )
+                return
             await context.handle_config_switch(websocket, config_file_name)
 
     async def _handle_fetch_backgrounds(

@@ -30,6 +30,7 @@ import { ModeProvider, useMode } from "./context/mode-context";
 import { CompanionProvider, useCompanion } from "./components/companion/companion-context";
 import { VoiceSettings } from "./components/companion/voice-settings";
 import { CrisisSupport } from "./components/companion/crisis-card";
+import { CloudConsentOnboarding } from "./components/companion/cloud-consent";
 import { CrisisProvider } from "./components/companion/crisis-context";
 import { RouterProvider, useRouter } from "./router";
 import { AuthProvider, useAuth } from "./context/auth-context";
@@ -291,6 +292,7 @@ function WorkspaceShell(): JSX.Element {
         </div>
       )}
       <VoiceSettings />
+      <CloudConsentOnboarding />
       <CrisisSupport />
     </div>
   );

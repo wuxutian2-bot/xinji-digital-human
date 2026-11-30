@@ -85,6 +85,7 @@ class TTSEngine(TTSInterface):
         chunk_bytes=48000,
         fallback_edge_voice=None,
         *,
+        connect_timeout: float = 2.0,
         transport=None,
     ):
         if not VOICE_NAME.fullmatch(voice_id or ""):
@@ -97,6 +98,7 @@ class TTSEngine(TTSInterface):
         self.cfg_scale = cfg_scale
         self.seed = seed
         self.timeout = timeout
+        self.connect_timeout = connect_timeout
         self.style_instructions = style_instructions
         self.presets = presets or {}
         self.voices_dir = Path(voices_dir).resolve() if voices_dir else None
@@ -112,20 +114,24 @@ class TTSEngine(TTSInterface):
             with self._sync_client(timeout=min(timeout, 3.0)) as client:
                 client.get("/health").raise_for_status()
         except (httpx.HTTPError, OSError):
-            logger.warning("Breeze health check failed; speech will degrade to silence")
+            logger.warning("Breeze health check failed; synthesis will retry on demand")
 
-    def _sync_client(self, **kwargs):
+    def _sync_client(self, *, timeout=None):
         return httpx.Client(
             base_url=self.base_url,
-            timeout=kwargs.get("timeout", self.timeout),
+            timeout=httpx.Timeout(
+                self.timeout if timeout is None else timeout, connect=self.connect_timeout
+            ),
             transport=self._transport,
             trust_env=False,
         )
 
-    def _async_client(self, **kwargs):
+    def _async_client(self, *, timeout=None):
         return httpx.AsyncClient(
             base_url=self.base_url,
-            timeout=kwargs.get("timeout", self.timeout),
+            timeout=httpx.Timeout(
+                self.timeout if timeout is None else timeout, connect=self.connect_timeout
+            ),
             transport=self._transport,
             trust_env=False,
         )
@@ -321,38 +327,45 @@ class TTSEngine(TTSInterface):
             energy,
             self.style_instructions,
         )
-        try:
-            wav = await self.synthesize_wav(
-                text, voice_id=voice_id, instruction=direction
-            )
-            self.last_tts_route = "breeze"
-            return self._save(wav, file_name_no_ext)
-        except (httpx.HTTPError, OSError, ValueError) as error:
-            logger.warning(
-                "Breeze synthesis failed: length={}, voice_id={}, error={}",
-                len(text),
-                voice_id or self.voice_id,
-                type(error).__name__,
-            )
-            from ..mental_health.dialogue_client import CLOUD_CONSENT_CTX
+        from ..mental_health.dialogue_client import (
+            CLOUD_CONSENT_CTX,
+            DIALOGUE_FALLBACK_CTX,
+        )
 
-            if self.fallback_edge_voice and CLOUD_CONSENT_CTX.get():
-                try:
-                    from .edge_tts import TTSEngine as EdgeTTSEngine
+        can_use_edge = bool(self.fallback_edge_voice and CLOUD_CONSENT_CTX.get())
+        if not (can_use_edge and DIALOGUE_FALLBACK_CTX.get()):
+            try:
+                wav = await self.synthesize_wav(
+                    text, voice_id=voice_id, instruction=direction
+                )
+                path = self._save(wav, file_name_no_ext)
+                self.last_tts_route = "breeze"
+                return path
+            except (httpx.HTTPError, OSError, ValueError) as error:
+                logger.warning(
+                    "Breeze synthesis failed: length={}, voice_id={}, error={}",
+                    len(text),
+                    voice_id or self.voice_id,
+                    type(error).__name__,
+                )
 
-                    edge = EdgeTTSEngine(voice=self.fallback_edge_voice)
-                    if hasattr(self, "cache_dir"):
-                        edge.cache_dir = self.cache_dir
-                    path = await edge.async_generate_audio(text, file_name_no_ext)
-                    if path:
-                        self.last_tts_route = "fallback_edge"
-                        return path
-                except Exception as edge_err:
-                    logger.warning(
-                        "Edge TTS fallback failed: error={}", type(edge_err).__name__
-                    )
-            self.last_tts_route = "silent"
-            return None
+        if can_use_edge:
+            try:
+                from .edge_tts import TTSEngine as EdgeTTSEngine
+
+                edge = EdgeTTSEngine(voice=self.fallback_edge_voice)
+                path = await edge.async_generate_audio_with_options(
+                    text, file_name_no_ext or uuid4().hex, speed=speed
+                )
+                if path:
+                    self.last_tts_route = "fallback_edge"
+                    return path
+            except Exception as edge_err:
+                logger.warning(
+                    "Edge TTS fallback failed: error={}", type(edge_err).__name__
+                )
+        self.last_tts_route = "silent"
+        return None
 
     def generate_audio(self, text, file_name_no_ext=None):
         try:

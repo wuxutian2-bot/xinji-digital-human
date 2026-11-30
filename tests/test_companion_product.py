@@ -23,7 +23,7 @@ from open_llm_vtuber.agent.input_types import BatchInput, TextData, TextSource
 from open_llm_vtuber.mental_health.decision_client import RuleBasedDecisionClient
 from open_llm_vtuber.mental_health.context_state import ContextStateEstimator
 from open_llm_vtuber.mental_health.context_safety import ContextSafetyGuard
-from test_mental_health_agent import FakeDialogueClient, FakeLive2DModel
+from tests.test_mental_health_agent import FakeDialogueClient, FakeLive2DModel
 from open_llm_vtuber.config_manager.tts_preprocessor import TTSPreprocessorConfig
 
 

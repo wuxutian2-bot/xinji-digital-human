@@ -22,6 +22,7 @@ from .tts_manager import TTSTaskManager
 from ..chat_history_manager import store_message
 from ..service_context import ServiceContext
 from ..mental_health.companion_store import utc_now
+from ..mental_health.dialogue_client import CLOUD_CONSENT_CTX, DIALOGUE_FALLBACK_CTX
 
 # Import necessary types from agent outputs
 from ..agent.output_types import SentenceOutput, AudioOutput
@@ -86,9 +87,6 @@ async def process_single_conversation(
         await send_conversation_end_signal(websocket_send, None)
         return ""
     retain = not trial or eff_consent["retain_conversation"]
-    from ..mental_health.dialogue_client import CLOUD_CONSENT_CTX
-
-    CLOUD_CONSENT_CTX.set(bool(eff_consent["allow_cloud_processing"]))
     history_uid = context.history_uid
     if companion:
         companion.put(
@@ -164,6 +162,9 @@ async def process_single_conversation(
     if companion:
         websocket_send = tracked_send
 
+    consent_token = CLOUD_CONSENT_CTX.set(bool(eff_consent["allow_cloud_processing"]))
+    fallback_token = DIALOGUE_FALLBACK_CTX.set(False)
+    local_safety_reply = False
     try:
         # Send initial signals
         await send_conversation_start_signals(websocket_send)
@@ -226,6 +227,11 @@ async def process_single_conversation(
                         await websocket_send(json.dumps(output_item))
 
                     elif isinstance(output_item, (SentenceOutput, AudioOutput)):
+                        if isinstance(output_item, SentenceOutput) and (
+                            output_item.actions and output_item.actions.crisis_resources
+                        ):
+                            local_safety_reply = True
+                            CLOUD_CONSENT_CTX.set(False)
                         # Handle SentenceOutput or AudioOutput
                         response_part = await process_agent_output(
                             output=output_item,
@@ -234,7 +240,7 @@ async def process_single_conversation(
                             tts_engine=context.tts_engine,
                             websocket_send=websocket_send,  # Pass websocket_send for audio/tts messages
                             tts_manager=tts_manager,
-                            translate_engine=context.translate_engine,
+                            translate_engine=None if local_safety_reply else context.translate_engine,
                         )
                         # Ensure response_part is treated as a string before concatenation
                         response_part_str = (
@@ -323,4 +329,6 @@ async def process_single_conversation(
         await send_conversation_end_signal(websocket_send, None)
         raise
     finally:
+        DIALOGUE_FALLBACK_CTX.reset(fallback_token)
+        CLOUD_CONSENT_CTX.reset(consent_token)
         cleanup_conversation(tts_manager, session_emoji)

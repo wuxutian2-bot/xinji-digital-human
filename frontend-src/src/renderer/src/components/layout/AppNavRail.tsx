@@ -18,7 +18,7 @@ const items: { path: RoutePath; label: string; icon: IconType }[] = [
   { path: "/insights", label: "心迹", icon: FiActivity },
   { path: "/journey", label: "成长", icon: FiCompass },
   { path: "/replay", label: "仲裁", icon: FiGitMerge },
-  { path: "/settings", label: "设置", icon: FiSettings },
+  { path: "/settings", label: "我的心迹", icon: FiSettings },
 ];
 
 /** Global navigation: left rail on desktop, bottom bar on narrow screens. */

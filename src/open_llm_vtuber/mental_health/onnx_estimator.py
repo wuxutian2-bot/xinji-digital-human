@@ -7,6 +7,7 @@ precedence via resolve_estimated_intent().
 
 from __future__ import annotations
 
+from copy import copy
 import json
 from pathlib import Path
 import time
@@ -213,6 +214,12 @@ class OnnxStateIntentEstimator:
             and self._tokenizer is not None
             and self._config is not None
         )
+
+    def for_connection(self) -> OnnxStateIntentEstimator:
+        """Share loaded inference artifacts while keeping per-connection metrics."""
+        estimator = copy(self)
+        estimator.last_latency_ms = None
+        return estimator
 
     def predict_structured(self, text: str) -> dict:
         if not self.is_ready:

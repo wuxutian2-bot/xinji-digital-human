@@ -1,1 +1,3 @@
 static/libs/* linguist-vendored
+/deploy/vps/*.sh text eol=lf
+/deploy/vps/*.service text eol=lf

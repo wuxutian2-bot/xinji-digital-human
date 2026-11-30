@@ -74,7 +74,8 @@
 .xj-voice-preview audio {
   width: 100%;
 }
-.xj-crisis-dialog {
+.xj-crisis-dialog,
+.xj-consent-dialog {
   width: min(560px, 94vw);
   max-height: 90dvh;
   margin: auto;
@@ -86,11 +87,18 @@
   background: #f7f8f2;
   box-shadow: 0 20px 80px #142a2c40;
 }
-.xj-crisis-dialog::backdrop {
+.xj-crisis-dialog::backdrop,
+.xj-consent-dialog::backdrop {
   background: #142a2c80;
 }
-.xj-crisis-card {
+.xj-crisis-card,
+.xj-consent-card {
   padding: clamp(20px, 5vw, 32px);
+}
+.xj-consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .xj .xj-crisis-eyebrow {
   color: #236d59;

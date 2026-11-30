@@ -1,14 +1,10 @@
 import asyncio
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -192,7 +188,7 @@ class ConsentAndMultiAccountTests(unittest.TestCase):
                 "synthesize_wav",
                 new=AsyncMock(side_effect=OSError("local breeze down")),
             ), patch(
-                "open_llm_vtuber.tts.edge_tts.TTSEngine.async_generate_audio",
+                "open_llm_vtuber.tts.edge_tts.TTSEngine.async_generate_audio_with_options",
                 new_callable=AsyncMock,
                 side_effect=_fake_edge,
             ):

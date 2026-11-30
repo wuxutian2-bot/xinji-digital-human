@@ -217,11 +217,12 @@ class WebSocketServer:
         )
 
         # Mount web tool directory separately from frontend
-        self.app.mount(
-            "/web-tool",
-            CORSStaticFiles(directory="web_tool", html=True),
-            name="web_tool",
-        )
+        if os.path.isdir("web_tool"):
+            self.app.mount(
+                "/web-tool",
+                CORSStaticFiles(directory="web_tool", html=True),
+                name="web_tool",
+            )
 
         # Mount main frontend last (as catch-all)
         self.app.mount(

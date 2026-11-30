@@ -194,11 +194,12 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
       profile &&
       voice?.available &&
       !voice.preference &&
+      !(auth.multiUser && profile.cloud_fallback_available && profile.consent === null) &&
       (!profile.trial_mode || profile.consent?.accepted)
     ) {
       setVoiceOpen(true);
     }
-  }, [profile, voice, demoView]);
+  }, [profile, voice, demoView, auth.multiUser]);
   useEffect(() => {
     const messages = wsService.onMessage((message) => {
       if (

@@ -131,12 +131,18 @@ class AgentFactory:
                     timeout=settings.get("estimator_timeout", 6.0),
                 )
             elif settings.get("estimator") == "onnx":
-                estimator = OnnxStateIntentEstimator(
-                    model_dir=settings.get(
-                        "estimator_model_dir", "models/state_intent_onnx"
-                    ),
-                    quantized=settings.get("estimator_quantized", False),
-                )
+                model_dir = settings.get("estimator_model_dir", "models/state_intent_onnx")
+                quantized = settings.get("estimator_quantized", False)
+                cached_agent = kwargs.get("cached_agent")
+                estimator = None
+                if isinstance(cached_agent, MentalHealthAgent):
+                    estimator = cached_agent.reuse_onnx_estimator(model_dir, quantized)
+                if estimator is None:
+                    estimator = OnnxStateIntentEstimator(
+                        model_dir=model_dir,
+                        quantized=quantized,
+                        intra_op_num_threads=2 if memory_settings.get("mode") == "multi_user" else 4,
+                    )
             safety_guard = (
                 ContextSafetyGuard()
                 if settings.get("context_version", 1) == 2

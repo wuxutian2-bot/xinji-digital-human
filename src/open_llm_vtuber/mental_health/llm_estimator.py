@@ -3,7 +3,9 @@
 import asyncio
 import json
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
+import httpx
 from openai import APIError, APITimeoutError, AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,9 +34,6 @@ class Extraction(BaseModel):
     advice_preference: Literal["unspecified", "declined", "requested"]
     feedback: Literal["unspecified", "unhelpful", "helpful"]
 
-
-from urllib.parse import urlsplit
-import httpx
 
 class LLMStateIntentEstimator:
     def __init__(self, base_url, model, llm_api_key, timeout=6.0):

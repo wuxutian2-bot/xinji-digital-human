@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import chardet
 from loguru import logger
 
@@ -28,6 +29,8 @@ class Live2dModel:
     def __init__(
         self, live2d_model_name: str, model_dict_path: str = "model_dict.json"
     ):
+        if model_dict_path == "model_dict.json" and not Path(model_dict_path).is_file():
+            model_dict_path = "live2d-models/model_dict.json"
         self.model_dict_path: str = model_dict_path
         self.live2d_model_name: str = live2d_model_name
         self.set_model(live2d_model_name)

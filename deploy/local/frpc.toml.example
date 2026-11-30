@@ -1,0 +1,33 @@
+serverAddr = "xinji202611.cc"
+serverPort = 7000
+loginFailExit = false
+
+auth.method = "token"
+auth.token = "{{ .Envs.FRP_TOKEN }}"
+auth.additionalScopes = ["HeartBeats", "NewWorkConns"]
+transport.tls.enable = true
+transport.tls.serverName = "xinji202611.cc"
+transport.tls.trustedCaFile = '{{ .Envs.FRP_TRUSTED_CA_FILE }}'
+
+[[proxies]]
+name = "xinji-orpo"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8000
+remotePort = 8000
+healthCheck.type = "tcp"
+healthCheck.timeoutSeconds = 2
+healthCheck.maxFailed = 1
+healthCheck.intervalSeconds = 3
+
+[[proxies]]
+name = "xinji-breeze"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8080
+remotePort = 8080
+healthCheck.type = "http"
+healthCheck.path = "/health"
+healthCheck.timeoutSeconds = 2
+healthCheck.maxFailed = 1
+healthCheck.intervalSeconds = 3

@@ -4,7 +4,9 @@ import asyncio
 import json
 from time import perf_counter
 from typing import Literal
+from urllib.parse import urlsplit
 
+import httpx
 from openai import APIError, APITimeoutError, AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -54,9 +56,6 @@ SAFETY_PROMPT = (
     + json.dumps(SafetyVerdict.model_json_schema(), ensure_ascii=False)
 )
 
-
-from urllib.parse import urlsplit
-import httpx
 
 class LLMSafetyJudge:
     def __init__(self, base_url, model, llm_api_key, timeout_seconds=3.0, client=None):

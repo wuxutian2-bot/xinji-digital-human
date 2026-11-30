@@ -32,6 +32,19 @@ class _FakeSession:
 
 
 class OnnxStateIntentEstimatorTests(unittest.TestCase):
+    def test_connection_reuses_session_without_sharing_lifecycle_or_metrics(self):
+        with TemporaryDirectory() as folder:
+            estimator = OnnxStateIntentEstimator(model_dir=folder)
+            estimator._session = _FakeSession()
+            estimator.last_latency_ms = 12.0
+            connection = estimator.for_connection()
+            self.assertIs(connection._session, estimator._session)
+            self.assertIsNone(connection.last_latency_ms)
+            self.assertEqual(estimator.last_latency_ms, 12.0)
+            asyncio.run(connection.aclose())
+            self.assertIsNone(connection._session)
+            self.assertIsNotNone(estimator._session)
+
     def test_wordpiece_tokenizer_chinese_english_and_truncation(self):
         with TemporaryDirectory() as folder:
             vocab = Path(folder) / "vocab.txt"

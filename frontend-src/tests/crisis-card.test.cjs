@@ -8,7 +8,7 @@ const { act, create } = require("react-test-renderer");
 
 // Exercise the real providers, subscription, card and event handler. Only browser
 // transport and native <dialog> methods are substituted in the Node renderer.
-function harness() {
+function harness({ publicAccount = false } = {}) {
   const listeners = new Set();
   const posts = [];
   const notifications = [];
@@ -76,6 +76,9 @@ function harness() {
     "components/companion/companion-context.tsx",
   );
   const { CrisisSupport } = load("components/companion/crisis-card.tsx");
+  const { CloudConsentOnboarding } = load("components/companion/cloud-consent.tsx");
+  const user = publicAccount ? { id: "user-1", display_name: "测试账号" } : null;
+  let consent = null;
   const nativeDialog = {
     open: false,
     querySelector: () => ({ focus() {} }),
@@ -103,15 +106,17 @@ function harness() {
         removeEventListener() {},
       };
       global.fetch = async (url, options) => {
-        if (options?.method === "POST")
+        if (options?.method === "POST" || options?.method === "PUT")
           posts.push({ url, body: JSON.parse(options.body) });
+        if (url.endsWith("/consent") && options?.method === "PUT")
+          consent = JSON.parse(options.body);
         return {
           ok: !(failEvent && url.endsWith("/events")),
           json: async () =>
             url.endsWith("/api/auth/me")
-              ? { mode: "local_user", authenticated: true, user: null }
+              ? { mode: publicAccount ? "multi_user" : "local_user", authenticated: true, user }
               : url.endsWith("/profile")
-                ? { trial_mode: false }
+                ? { trial_mode: false, user_id: user?.id, cloud_fallback_available: publicAccount, consent }
                 : url.endsWith("/trend")
                   ? { trend: null, review: [] }
                   : [],
@@ -137,7 +142,7 @@ function harness() {
                 React.createElement(
                   CompanionProvider,
                   null,
-                  React.createElement(CrisisSupport),
+                  React.createElement(publicAccount ? CloudConsentOnboarding : CrisisSupport),
                 ),
               ),
             ),
@@ -162,6 +167,46 @@ function harness() {
     },
   };
 }
+
+test("first public login requires explicit opt-in before saving cloud consent", async (t) => {
+  const h = harness({ publicAccount: true });
+  await h.mount(t);
+  assert.equal(h.nativeDialog.open, true);
+  const [adult, accepted, cloud] = h.root.findAllByType("input");
+  const [, enable] = h.root.findAllByType("button");
+  assert.equal(cloud.props.checked, false);
+  assert.match(cloud.parent.children.join(" "), /DeepSeek.*Edge TTS/);
+  assert.equal(enable.props.disabled, true);
+  await act(async () => {
+    adult.props.onChange({ target: { checked: true } });
+    accepted.props.onChange({ target: { checked: true } });
+  });
+  assert.equal(enable.props.disabled, true);
+  assert.deepEqual(h.posts, []);
+  await act(async () => cloud.props.onChange({ target: { checked: true } }));
+  assert.equal(enable.props.disabled, false);
+  await act(async () => enable.props.onClick());
+  assert.equal(h.root.findAllByType("dialog").length, 0);
+  assert.deepEqual(h.posts, [{
+    url: "http://test/api/companion/consent",
+    body: {
+      accepted: true,
+      adult_confirmed: true,
+      retain_conversation: false,
+      allow_cloud_processing: true,
+    },
+  }]);
+});
+
+test("continuing without cloud access saves the choice as disabled", async (t) => {
+  const h = harness({ publicAccount: true });
+  await h.mount(t);
+  const [skip] = h.root.findAllByType("button");
+  await act(async () => skip.props.onClick());
+  assert.equal(h.root.findAllByType("dialog").length, 0);
+  assert.equal(h.posts.length, 1);
+  assert.equal(h.posts[0].body.allow_cloud_processing, false);
+});
 
 const resources = [
   {

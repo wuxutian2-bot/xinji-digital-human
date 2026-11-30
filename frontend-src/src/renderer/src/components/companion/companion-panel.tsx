@@ -740,7 +740,7 @@ export function Trial() {
               checked={allowCloud}
               onChange={(e) => setAllowCloud(e.target.checked)}
             />
-            允许在本地模型/语音不可用时使用云端备援（可不选，未选则禁止外发）
+            允许本地推理不可用时使用云端兜底（DeepSeek 对话和 Edge TTS 语音，可选）
           </label>
           <p className="xj-muted">
             不保留文本时，关闭会话后不能恢复原对话。取消保留只影响之后的消息；已有文本可在聊天历史中删除。未勾选云端备援时，所有请求严格停留在本地。

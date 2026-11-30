@@ -257,7 +257,9 @@ class ServiceContext:
             # Reuse engines, but give each connection its own mental-health agent.
             self.agent_engine = None
             await self.init_agent(
-                character_config.agent_config, character_config.persona_prompt
+                character_config.agent_config,
+                character_config.persona_prompt,
+                cached_agent=agent_engine if user_id is not None else None,
             )
 
         logger.debug("Loaded session service context from cached engines.")
@@ -382,7 +384,9 @@ class ServiceContext:
         else:
             logger.info("VAD already initialized with the same config.")
 
-    async def init_agent(self, agent_config: AgentConfig, persona_prompt: str) -> None:
+    async def init_agent(
+        self, agent_config: AgentConfig, persona_prompt: str, *, cached_agent=None
+    ) -> None:
         """Initialize or update the LLM engine based on agent configuration."""
         logger.info(f"Initializing Agent: {agent_config.conversation_agent_choice}")
 
@@ -416,6 +420,7 @@ class ServiceContext:
                 tool_executor=self.tool_executor,
                 mcp_prompt_string=self.mcp_prompt,
                 user_id=self.user_id,
+                cached_agent=cached_agent,
             )
 
             logger.debug(f"Agent choice: {agent_config.conversation_agent_choice}")

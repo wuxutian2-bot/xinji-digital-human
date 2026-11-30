@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from asyncio import to_thread
 from contextlib import aclosing
 from dataclasses import asdict, replace
+from pathlib import Path
 from statistics import median
 from typing import Literal
 import re
@@ -17,7 +18,6 @@ from ...mental_health.dialogue_client import CLOUD_CONSENT_CTX, DialogueClient
 from ...mental_health.clarification import (
     apply_bounded_multimodal_nudge,
     clarification_guidance,
-    detect_focus,
     detect_focus_with_semantic_fallback,
     repair_clarification,
     voice_check_in,
@@ -28,6 +28,7 @@ from ...mental_health.crisis_resources import crisis_resources_payload
 from ...mental_health.streaming_output import delta_text, safety_units
 from ...utils.sentence_divider import SentenceDivider, SentenceWithTags
 from ...mental_health.llm_estimator import resolve_estimated_intent
+from ...mental_health.onnx_estimator import OnnxStateIntentEstimator
 from ...mental_health.intent_estimator import IntentEstimator, format_intent_context
 from ...mental_health.decision_coordinator import (
     coordinate_decision,
@@ -38,6 +39,7 @@ from ...mental_health.context_signals import (
     protocol_redirect,
     sanitize_model_messages,
 )
+from ...mental_health.context_safety import ContextSafetyGuard
 from ...mental_health.decision_client import (
     constrain_expression,
     format_decision_context,
@@ -157,6 +159,19 @@ class MentalHealthAgent(BasicMemoryAgent):
             await self._safety_guard.aclose()
         if hasattr(self._state_estimator, "aclose"):
             await self._state_estimator.aclose()
+
+    def reuse_onnx_estimator(
+        self, model_dir: str, quantized: bool
+    ) -> OnnxStateIntentEstimator | None:
+        estimator = self._state_estimator
+        if (
+            isinstance(estimator, OnnxStateIntentEstimator)
+            and estimator.is_ready
+            and estimator.model_dir == Path(model_dir)
+            and estimator.quantized == quantized
+        ):
+            return estimator.for_connection()
+        return None
 
     def set_support_mode(self, mode):
         if mode is not None and mode not in MODES:
@@ -338,7 +353,6 @@ class MentalHealthAgent(BasicMemoryAgent):
             previous_turn_id = self._last_product_turn
 
             user_text = self._to_text_prompt(input_data)
-            messages = self._to_messages(input_data)
 
             # Mandatory pre-generation gate.
             if hasattr(self._safety_guard, "check_input_with_context"):
@@ -446,6 +460,24 @@ class MentalHealthAgent(BasicMemoryAgent):
                 async for sentence in divider.split_complete(response):
                     yield sentence
                 return
+
+            messages = self._to_messages(input_data)
+            if isinstance(self._llm, DialogueClient) and self._llm.has_fallback:
+                # Older saved sessions can still contain raw crisis turns. Screen
+                # historical user messages locally before putting them on either route.
+                history_guard = ContextSafetyGuard()
+                previous = None
+                safe_messages = []
+                for message in messages:
+                    content = message["content"]
+                    if message["role"] == "user" and isinstance(content, str):
+                        previous = await history_guard.check_input_with_context(
+                            content, previous
+                        )
+                        if previous.action == SafetyAction.ESCALATE:
+                            continue
+                    safe_messages.append(message)
+                messages = safe_messages
 
             recent_states = await self._load_recent_state(scope)
             trend = None
