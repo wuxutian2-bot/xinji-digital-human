@@ -15,6 +15,7 @@ export const ROUTES = [
   "/journey",
   "/replay",
   "/settings",
+  "/admin",
 ] as const;
 export type RoutePath = (typeof ROUTES)[number];
 

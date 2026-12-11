@@ -19,7 +19,15 @@ export class LAppGlManager {
    * @return クラスのインスタンス
    */
   public static getInstance(): LAppGlManager {
-    if (s_instance == null) {
+    const currentCanvas = document.getElementById('canvas') as HTMLCanvasElement | null;
+    if (
+      s_instance == null ||
+      !canvas ||
+      !gl ||
+      canvas !== currentCanvas ||
+      !canvas.isConnected ||
+      gl.isContextLost()
+    ) {
       s_instance = new LAppGlManager();
     }
 
@@ -35,28 +43,26 @@ export class LAppGlManager {
     }
 
     s_instance = null;
+    canvas = null;
+    gl = null;
   }
 
   constructor() {
     // Use existing canvas instead of creating a new one
-    canvas = document.getElementById('canvas') as HTMLCanvasElement;
-    // canvas = document.createElement("canvas");
+    canvas = document.getElementById('canvas') as HTMLCanvasElement | null;
+    gl = null;
 
     if (!canvas) {
       console.warn("Canvas element not found during LAppGlManager initialization");
       return;
     }
 
-     gl = canvas.getContext("webgl2");
+    gl = (canvas.getContext("webgl2") || canvas.getContext("webgl")) as WebGLRenderingContext | null;
 
-     if (!gl) {
-       // gl初期化失敗
-       alert("Cannot initialize WebGL. This browser does not support.");
-       gl = null;
-
-       document.body.innerHTML =
-         "This browser does not support the <code>&lt;canvas&gt;</code> element.";
-     }
+    if (!gl) {
+      console.error("Cannot initialize WebGL context on Live2D canvas.");
+      gl = null;
+    }
   }
 
   /**

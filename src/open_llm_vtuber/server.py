@@ -15,13 +15,14 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles as StarletteStaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .routes import init_client_ws_route, init_webtool_routes, init_proxy_route
+from .routes import ClientConnections, init_client_ws_route, init_webtool_routes, init_proxy_route
 from .service_context import ServiceContext
 from .config_manager.utils import Config
 from .local_profile_boundary import LocalProfileBoundaryMiddleware
 from .mental_health.product_routes import init_product_routes
 from .mental_health.voice_preferences import VoicePreferences
 from .auth import AuthService
+from .auth.admin_routes import AdminNoStoreMiddleware, init_admin_routes
 from .auth.routes import UserStoreProvider, init_auth_routes
 
 
@@ -151,6 +152,8 @@ class WebSocketServer:
             config.system_config.auth_db_path,
             session_ttl_seconds=config.system_config.session_ttl_seconds,
         )
+        self.app.add_middleware(AdminNoStoreMiddleware)
+        connections = ClientConnections()
         voices = VoicePreferences()
         stores = UserStoreProvider(self.default_context_cache)
         self.app.include_router(
@@ -159,12 +162,24 @@ class WebSocketServer:
                 self.auth_service,
                 voices=voices,
                 stores=stores,
+                disconnect_user=connections.disconnect_user,
+            )
+        )
+        self.app.include_router(
+            init_admin_routes(
+                self.default_context_cache,
+                self.auth_service,
+                voices=voices,
+                stores=stores,
+                connection_count=connections.count,
+                disconnect_user=connections.disconnect_user,
             )
         )
         self.app.include_router(
             init_client_ws_route(
                 default_context_cache=self.default_context_cache,
                 auth_service=self.auth_service,
+                connections=connections,
             ),
         )
         self.app.include_router(

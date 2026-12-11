@@ -26,12 +26,14 @@ export class LAppTextureManager {
    * 解放する。
    */
   public release(): void {
-    for (
-      let ite: iterator<TextureInfo> = this._textures.begin();
-      ite.notEqual(this._textures.end());
-      ite.preIncrement()
-    ) {
-      gl.deleteTexture(ite.ptr().id);
+    if (this._textures && gl) {
+      for (
+        let ite: iterator<TextureInfo> = this._textures.begin();
+        ite.notEqual(this._textures.end());
+        ite.preIncrement()
+      ) {
+        gl.deleteTexture(ite.ptr().id);
+      }
     }
     this._textures = null;
   }

@@ -52,8 +52,28 @@ export const SelectContent = React.forwardRef<
   const { portalled = true, portalRef, ...rest } = props;
   return (
     <Portal disabled={!portalled} container={portalRef}>
-      <ChakraSelect.Positioner>
-        <ChakraSelect.Content {...rest} ref={ref} />
+      <ChakraSelect.Positioner zIndex="2000">
+        <ChakraSelect.Content
+          bg="var(--xp-panel-solid)"
+          color="var(--xp-text)"
+          border="1px solid"
+          borderColor="var(--xp-line)"
+          borderRadius="12px"
+          boxShadow="var(--xp-glass-shadow)"
+          p="1.5"
+          maxH="280px"
+          overflowY="auto"
+          css={{
+            '&::-webkit-scrollbar': { width: '5px' },
+            '&::-webkit-scrollbar-track': { background: 'var(--xp-scroll-track)' },
+            '&::-webkit-scrollbar-thumb': {
+              background: 'var(--xp-scroll-thumb)',
+              borderRadius: '999px',
+            },
+          }}
+          {...rest}
+          ref={ref}
+        />
       </ChakraSelect.Positioner>
     </Portal>
   );
@@ -65,9 +85,28 @@ export const SelectItem = React.forwardRef<
 >((props, ref) => {
   const { item, children, ...rest } = props;
   return (
-    <ChakraSelect.Item key={item.value} item={item} {...rest} ref={ref}>
+    <ChakraSelect.Item
+      key={item.value}
+      item={item}
+      color="var(--xp-text)"
+      borderRadius="8px"
+      px="2.5"
+      py="2"
+      cursor="pointer"
+      _highlighted={{
+        bg: 'var(--xp-panel-hover)',
+        color: 'var(--xp-heading)',
+      }}
+      _selected={{
+        bg: 'var(--xp-accent-soft)',
+        color: 'var(--xp-accent)',
+        fontWeight: '600',
+      }}
+      {...rest}
+      ref={ref}
+    >
       {children}
-      <ChakraSelect.ItemIndicator />
+      <ChakraSelect.ItemIndicator color="var(--xp-accent)" />
     </ChakraSelect.Item>
   );
 });

@@ -24,7 +24,16 @@ export const DialogContent = React.forwardRef<
     <Portal disabled={!portalled} container={portalRef}>
       {backdrop && <ChakraDialog.Backdrop />}
       <ChakraDialog.Positioner>
-        <ChakraDialog.Content ref={ref} {...rest} asChild={false}>
+        <ChakraDialog.Content
+          bg="var(--xp-panel-solid)"
+          color="var(--xp-text)"
+          border="1px solid"
+          borderColor="var(--xp-line)"
+          boxShadow="var(--xp-glass-shadow)"
+          ref={ref}
+          {...rest}
+          asChild={false}
+        >
           {children}
         </ChakraDialog.Content>
       </ChakraDialog.Positioner>

@@ -13,6 +13,7 @@ import wave
 import httpx
 from loguru import logger
 
+from ..mental_health.route_metrics import RouteMetrics
 from .tts_interface import TTSInterface
 
 DEFAULT_STYLE_INSTRUCTIONS = {
@@ -22,6 +23,11 @@ DEFAULT_STYLE_INSTRUCTIONS = {
 }
 PREVIEW_TEXT = "你好呀，今天过得怎么样？不管发生了什么，我都在这里，慢慢说给我听就好。"
 VOICE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+_ROUTE_METRICS = RouteMetrics("breeze", "fallback_edge", "silent")
+
+
+def get_tts_route_metrics() -> dict:
+    return _ROUTE_METRICS.snapshot()
 _BREEZE_ASYNC_GATES: dict[tuple[int, str, int], asyncio.Semaphore] = {}
 _BREEZE_SYNC_GATES: dict[tuple[str, int], threading.BoundedSemaphore] = {}
 _BREEZE_GATE_LOCK = threading.Lock()
@@ -263,11 +269,15 @@ class TTSEngine(TTSInterface):
                             emit_len = (target // 2) * 2
                             pcm_part = bytes(buf[:emit_len])
                             del buf[:emit_len]
+                            if chunk_index == 0:
+                                _ROUTE_METRICS.record("breeze")
                             yield chunk_index, pcm_to_wav(pcm_part)
                             chunk_index += 1
                             target = next_target
                     rem_len = (len(buf) // 2) * 2
                     if rem_len >= 2:
+                        if chunk_index == 0:
+                            _ROUTE_METRICS.record("breeze")
                         yield chunk_index, pcm_to_wav(bytes(buf[:rem_len]))
                     return
 
@@ -340,6 +350,7 @@ class TTSEngine(TTSInterface):
                 )
                 path = self._save(wav, file_name_no_ext)
                 self.last_tts_route = "breeze"
+                _ROUTE_METRICS.record("breeze")
                 return path
             except (httpx.HTTPError, OSError, ValueError) as error:
                 logger.warning(
@@ -359,12 +370,14 @@ class TTSEngine(TTSInterface):
                 )
                 if path:
                     self.last_tts_route = "fallback_edge"
+                    _ROUTE_METRICS.record("fallback_edge")
                     return path
             except Exception as edge_err:
                 logger.warning(
                     "Edge TTS fallback failed: error={}", type(edge_err).__name__
                 )
         self.last_tts_route = "silent"
+        _ROUTE_METRICS.record("silent")
         return None
 
     def generate_audio(self, text, file_name_no_ext=None):
@@ -376,7 +389,9 @@ class TTSEngine(TTSInterface):
                         time.sleep(0.2 * 2**attempt)
                         continue
                     response.raise_for_status()
-                    return self._save(pcm_to_wav(response.content), file_name_no_ext)
+                    path = self._save(pcm_to_wav(response.content), file_name_no_ext)
+                    _ROUTE_METRICS.record("breeze")
+                    return path
         except (httpx.HTTPError, OSError, ValueError) as error:
             logger.warning(
                 "Breeze synthesis failed: length={}, voice_id={}, error={}",
@@ -384,4 +399,5 @@ class TTSEngine(TTSInterface):
                 self.voice_id,
                 type(error).__name__,
             )
+            _ROUTE_METRICS.record("silent")
             return None

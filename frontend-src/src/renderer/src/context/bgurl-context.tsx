@@ -3,6 +3,7 @@ import {
 } from 'react';
 import { useLocalStorage } from '@/hooks/utils/use-local-storage';
 import { useWebSocket } from './websocket-context';
+import { useAppTheme } from './theme-context';
 
 /**
  * Background file interface
@@ -42,13 +43,24 @@ const BgUrlContext = createContext<BgUrlContextState | null>(null);
  */
 export function BgUrlProvider({ children }: { children: React.ReactNode }) {
   const { baseUrl } = useWebSocket();
-  const DEFAULT_BACKGROUND = `${baseUrl}/bg/ceiling-window-room-night.jpeg`;
+  const { theme } = useAppTheme();
+  const STARRY_DEFAULT_BG = `${baseUrl}/bg/ceiling-window-room-night.jpeg`;
+  const MORNING_DEFAULT_BG = `${baseUrl}/bg/room-interior-illustration.jpeg`;
+  const DEFAULT_BACKGROUND =
+    theme === 'morning' ? MORNING_DEFAULT_BG : STARRY_DEFAULT_BG;
 
   // Local storage for persistent background URL
-  const [backgroundUrl, setBackgroundUrl] = useLocalStorage<string>(
+  const [storedBackgroundUrl, setBackgroundUrl] = useLocalStorage<string>(
     'backgroundUrl',
-    DEFAULT_BACKGROUND,
+    STARRY_DEFAULT_BG,
   );
+
+  // When the user hasn't picked a custom background, follow the active theme's default room.
+  const isThemeDefaultBg =
+    !storedBackgroundUrl ||
+    storedBackgroundUrl.endsWith('/bg/ceiling-window-room-night.jpeg') ||
+    storedBackgroundUrl.endsWith('/bg/room-interior-illustration.jpeg');
+  const backgroundUrl = isThemeDefaultBg ? DEFAULT_BACKGROUND : storedBackgroundUrl;
 
   // State for background files list
   const [backgroundFiles, setBackgroundFiles] = useState<BackgroundFile[]>([]);
@@ -70,8 +82,8 @@ export function BgUrlProvider({ children }: { children: React.ReactNode }) {
 
   // Check if current background is default
   const isDefaultBackground = useMemo(
-    () => backgroundUrl === DEFAULT_BACKGROUND,
-    [backgroundUrl, DEFAULT_BACKGROUND],
+    () => isThemeDefaultBg,
+    [isThemeDefaultBg],
   );
 
   const [useCameraBackground, setUseCameraBackground] = useState<boolean>(false);

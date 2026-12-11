@@ -4,7 +4,19 @@ import { useCompanion } from "@/components/companion/companion-context";
 import { CLOUD_CONSENT_LABEL } from "@/components/companion/cloud-consent";
 import { useWebSocket } from "@/context/websocket-context";
 import { useRouter } from "@/router";
+import { ThemeSwitcher } from "@/components/layout/ThemeSwitcher";
 import { PageShell } from "./page-shell";
+
+function AppearanceCard() {
+  return (
+    <section className="xp-glass xp-card">
+      <div className="xp-card-head">
+        <h2>界面配色</h2>
+      </div>
+      <ThemeSwitcher variant="cards" />
+    </section>
+  );
+}
 
 function AccountCard() {
   const auth = useAuth();
@@ -396,6 +408,7 @@ export function SettingsPage() {
     >
       <div className="xp-settings-grid">
         <div className="xp-settings-col">
+          <AppearanceCard />
           <AccountCard />
           <VoiceCard />
         </div>

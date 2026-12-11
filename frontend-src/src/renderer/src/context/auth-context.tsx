@@ -7,20 +7,28 @@ import {
   useRef,
   useState,
 } from "react";
-import { wsService } from "@/services/websocket-service";
-import { defaultBaseUrl } from "@/context/websocket-context";
+
+const defaultBaseUrl =
+  typeof window !== "undefined" && /^https?:$/.test(window.location.protocol)
+    ? window.location.origin
+    : "http://127.0.0.1:12393";
 
 export interface AuthUser {
   id: string;
   username: string;
   display_name: string;
   created_at: string | null;
+  role?: "user" | "admin";
 }
+
+export type RegistrationMode = "open" | "invite_only" | "closed";
 
 interface AuthContextValue {
   /** "multi_user" requires login; any other mode is the single local profile. */
   mode: string;
   multiUser: boolean;
+  isAdmin: boolean;
+  registrationMode: RegistrationMode;
   user: AuthUser | null;
   authenticated: boolean;
   loading: boolean;
@@ -32,6 +40,7 @@ interface AuthContextValue {
     username: string,
     password: string,
     displayName?: string,
+    inviteCode?: string,
   ) => Promise<boolean>;
   logout: () => Promise<void>;
   updateProfile: (displayName: string) => Promise<boolean>;
@@ -77,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Same-origin by default: the session cookie is bound to the page origin.
   const baseUrl = defaultBaseUrl;
   const [mode, setMode] = useState("local_user");
+  const [registrationMode, setRegistrationMode] = useState<RegistrationMode>("open");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -96,9 +106,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         mode: string;
         authenticated: boolean;
         user: AuthUser | null;
+        registration_mode?: RegistrationMode;
       }>(baseUrl, "/me");
       if (!alive.current) return;
       setMode(me.mode);
+      setRegistrationMode(me.registration_mode ?? "open");
       setAuthenticated(me.authenticated);
       setUser(me.user);
       if (!me.authenticated) setToken(null);
@@ -148,13 +160,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    (username: string, password: string, displayName?: string) =>
+    (username: string, password: string, displayName?: string, inviteCode?: string) =>
       guarded(async () => {
         applySession(
           await request(baseUrl, "/register", "POST", {
             username,
             password,
             display_name: displayName || null,
+            invite_code: inviteCode?.trim() || null,
           }),
         );
       }),
@@ -162,7 +175,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetSession = useCallback(() => {
-    wsService.disconnect();
+    void import("@/services/websocket-service")
+      .then((m) => m.wsService.disconnect())
+      .catch(() => undefined);
     setUser(null);
     setAuthenticated(false);
     setToken(null);
@@ -218,6 +233,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       mode,
       multiUser: mode === "multi_user",
+      isAdmin: user?.role === "admin",
+      registrationMode,
       user,
       authenticated,
       loading,
@@ -234,6 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       mode,
+      registrationMode,
       user,
       authenticated,
       loading,

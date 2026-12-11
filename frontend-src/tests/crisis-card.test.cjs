@@ -171,11 +171,13 @@ function harness({ publicAccount = false } = {}) {
 test("first public login requires explicit opt-in before saving cloud consent", async (t) => {
   const h = harness({ publicAccount: true });
   await h.mount(t);
-  assert.equal(h.nativeDialog.open, true);
+  const dialog = h.root.findByProps({ role: "dialog" });
+  assert.equal(dialog.props["aria-modal"], "true");
   const [adult, accepted, cloud] = h.root.findAllByType("input");
   const [, enable] = h.root.findAllByType("button");
   assert.equal(cloud.props.checked, false);
-  assert.match(cloud.parent.children.join(" "), /DeepSeek.*Edge TTS/);
+  const description = dialog.findByProps({ id: dialog.props["aria-describedby"] });
+  assert.match(description.children.join(" "), /DeepSeek.*Edge TTS/);
   assert.equal(enable.props.disabled, true);
   await act(async () => {
     adult.props.onChange({ target: { checked: true } });
@@ -186,7 +188,7 @@ test("first public login requires explicit opt-in before saving cloud consent", 
   await act(async () => cloud.props.onChange({ target: { checked: true } }));
   assert.equal(enable.props.disabled, false);
   await act(async () => enable.props.onClick());
-  assert.equal(h.root.findAllByType("dialog").length, 0);
+  assert.equal(h.root.findAllByProps({ role: "dialog" }).length, 0);
   assert.deepEqual(h.posts, [{
     url: "http://test/api/companion/consent",
     body: {
@@ -203,7 +205,7 @@ test("continuing without cloud access saves the choice as disabled", async (t) =
   await h.mount(t);
   const [skip] = h.root.findAllByType("button");
   await act(async () => skip.props.onClick());
-  assert.equal(h.root.findAllByType("dialog").length, 0);
+  assert.equal(h.root.findAllByProps({ role: "dialog" }).length, 0);
   assert.equal(h.posts.length, 1);
   assert.equal(h.posts[0].body.allow_cloud_processing, false);
 });

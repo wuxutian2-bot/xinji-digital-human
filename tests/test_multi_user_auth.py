@@ -87,18 +87,19 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
             transport=httpx.ASGITransport(self.app), base_url="http://test"
         )
 
-    async def register(self, client, name, password="correct-horse-1"):
-        response = await client.post(
-            "/api/auth/register",
-            json={"username": name, "password": password},
-        )
+    async def register(self, client, name, password="correct-horse-1", display_name=None):
+        payload = {"username": name, "password": password}
+        if display_name is not None:
+            payload["display_name"] = display_name
+        response = await client.post("/api/auth/register", json=payload)
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["user"]
 
     async def test_register_login_logout_and_password_rules(self):
         async with self.client() as c:
             self.assertFalse((await c.get("/api/auth/me")).json()["authenticated"])
-            user = await self.register(c, "小明")
+            user = await self.register(c, "xiaoming@qq.com", display_name="小明")
+            self.assertEqual(user["display_name"], "小明")
             me = (await c.get("/api/auth/me")).json()
             self.assertTrue(me["authenticated"])
             self.assertEqual(me["user"]["id"], user["id"])
@@ -106,23 +107,25 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
 
             dup = await c.post(
                 "/api/auth/register",
-                json={"username": "小明", "password": "another-pass-1"},
+                json={"username": "xiaoming@qq.com", "password": "another-pass-1"},
             )
             self.assertEqual(dup.status_code, 409)
             short = await c.post(
-                "/api/auth/register", json={"username": "abc", "password": "short"}
+                "/api/auth/register",
+                json={"username": "abc@163.com", "password": "short"},
             )
             self.assertEqual(short.status_code, 400)
 
             await c.post("/api/auth/logout")
             self.assertFalse((await c.get("/api/auth/me")).json()["authenticated"])
             bad = await c.post(
-                "/api/auth/login", json={"username": "小明", "password": "wrong-pass-1"}
+                "/api/auth/login",
+                json={"username": "xiaoming@qq.com", "password": "wrong-pass-1"},
             )
             self.assertEqual(bad.status_code, 401)
             ok = await c.post(
                 "/api/auth/login",
-                json={"username": "小明", "password": "correct-horse-1"},
+                json={"username": "xiaoming@qq.com", "password": "correct-horse-1"},
             )
             self.assertEqual(ok.status_code, 200)
             self.assertTrue((await c.get("/api/auth/me")).json()["authenticated"])
@@ -131,7 +134,10 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
         async with self.client() as c:
             res = await c.post(
                 "/api/auth/register",
-                json={"username": "wuxutian2@gmail.com", "password": "correct-horse-1"},
+                json={
+                    "username": "wuxutian2@gmail.com",
+                    "password": "correct-horse-1",
+                },
             )
             self.assertEqual(res.status_code, 201, res.text)
             user = res.json()["user"]
@@ -145,17 +151,44 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(login.status_code, 200, login.text)
 
-            bad = await c.post(
-                "/api/auth/register",
-                json={"username": "bad@email", "password": "correct-horse-1"},
-            )
-            self.assertEqual(bad.status_code, 400)
+            for supported in (
+                "demo@163.com",
+                "demo@outlook.com",
+                "demo@hotmail.com",
+                "demo@icloud.com",
+                "student@tsinghua.edu.cn",
+            ):
+                ok = await c.post(
+                    "/api/auth/register",
+                    json={
+                        "username": supported,
+                        "password": "correct-horse-1",
+                        "display_name": "中文昵称",
+                    },
+                )
+                self.assertEqual(ok.status_code, 201, f"{supported}: {ok.text}")
+                self.assertEqual(ok.json()["user"]["display_name"], "中文昵称")
+
+            for rejected in (
+                "asdg",
+                "zjl",
+                "小明",
+                "bad@email",
+                "user@unknown-domain.xyz",
+                "a..b@qq.com",
+                "a@edu.cn",
+            ):
+                bad = await c.post(
+                    "/api/auth/register",
+                    json={"username": rejected, "password": "correct-horse-1"},
+                )
+                self.assertEqual(bad.status_code, 400, f"should reject {rejected}")
 
     async def test_password_is_hashed_and_token_not_stored_raw(self):
         async with self.client() as c:
             body = await c.post(
                 "/api/auth/register",
-                json={"username": "hash-user", "password": "correct-horse-1"},
+                json={"username": "hash-user@gmail.com", "password": "correct-horse-1"},
             )
             token = body.json()["token"]
         with self.auth._connect() as db:
@@ -167,7 +200,7 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_profile_and_password_change(self):
         async with self.client() as c:
-            await self.register(c, "alice")
+            await self.register(c, "alice@163.com")
             renamed = await c.patch("/api/auth/profile", json={"display_name": "爱丽丝"})
             self.assertEqual(renamed.json()["user"]["display_name"], "爱丽丝")
             wrong = await c.put(
@@ -186,7 +219,7 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
             await c.post("/api/auth/logout")
             relog = await c.post(
                 "/api/auth/login",
-                json={"username": "alice", "password": "brand-new-pass-1"},
+                json={"username": "alice@163.com", "password": "brand-new-pass-1"},
             )
             self.assertEqual(relog.status_code, 200)
 
@@ -202,8 +235,8 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_users_cannot_see_or_change_each_others_data(self):
         async with self.client() as a, self.client() as b:
-            await self.register(a, "user-a")
-            await self.register(b, "user-b")
+            await self.register(a, "user-a@qq.com")
+            await self.register(b, "user-b@163.com")
             created = await a.post("/api/companion/states", json=report(0.9))
             self.assertEqual(created.status_code, 201, created.text)
             record_id = created.json()["id"]
@@ -248,8 +281,8 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_delete_account_only_removes_that_users_data(self):
         async with self.client() as a, self.client() as b:
-            user_a = await self.register(a, "user-a")
-            user_b = await self.register(b, "user-b")
+            user_a = await self.register(a, "user-a@qq.com")
+            user_b = await self.register(b, "user-b@163.com")
             await a.post("/api/companion/states", json=report(0.8))
             await b.post("/api/companion/states", json=report(0.2))
             hist_a = history.create_new_history("conf", user_id=user_a["id"])
@@ -270,7 +303,7 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
                 (
                     await a.post(
                         "/api/auth/login",
-                        json={"username": "user-a", "password": "correct-horse-1"},
+                        json={"username": "user-a@qq.com", "password": "correct-horse-1"},
                     )
                 ).status_code,
                 401,
@@ -281,7 +314,7 @@ class MultiUserAuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_clearing_profile_removes_server_side_history(self):
         async with self.client() as c:
-            user = await self.register(c, "solo-user")
+            user = await self.register(c, "solo-user@outlook.com")
             await c.post("/api/companion/states", json=report())
             hist = history.create_new_history("conf", user_id=user["id"])
             history.store_message("conf", hist, "human", "hi", user_id=user["id"])

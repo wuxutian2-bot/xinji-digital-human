@@ -8,7 +8,7 @@ import { useEffect, useRef, useCallback, useState, RefObject } from "react";
 import { ModelInfo } from "@/context/live2d-config-context";
 import { updateModelConfig } from '../../../WebSDK/src/lappdefine';
 import { LAppDelegate } from '../../../WebSDK/src/lappdelegate';
-import { initializeLive2D } from '@cubismsdksamples/main';
+import { initializeLive2D, releaseLive2D } from '@cubismsdksamples/main';
 import { useMode } from '@/context/mode-context';
 
 interface UseLive2DModelProps {
@@ -118,27 +118,69 @@ export const useLive2DModel = ({
                         (currentUrl !== prevModelUrlRef.current ||
                          (sdkScale !== undefined && modelScale !== undefined && sdkScale !== modelScale));
 
-    if (needsUpdate) {
-      prevModelUrlRef.current = currentUrl;
-
-      try {
-        const { baseUrl, modelDir, modelFileName } = parseModelUrl(currentUrl);
-
-        if (baseUrl && modelDir) {
-          updateModelConfig(baseUrl, modelDir, modelFileName, Number(modelInfo.kScale));
-
-          setTimeout(() => {
-            if ((window as any).LAppLive2DManager?.releaseInstance) {
-              (window as any).LAppLive2DManager.releaseInstance();
-            }
-            initializeLive2D();
-          }, 500);
-        }
-      } catch (error) {
-        console.error('Error processing model URL:', error);
-      }
+    if (!needsUpdate) {
+      return undefined;
     }
-  }, [modelInfo?.url, modelInfo?.kScale]);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { baseUrl, modelDir, modelFileName } = parseModelUrl(currentUrl);
+
+      if (baseUrl && modelDir) {
+        updateModelConfig(baseUrl, modelDir, modelFileName, Number(modelInfo.kScale));
+
+        timer = setTimeout(() => {
+          if (!canvasRef.current || !canvasRef.current.isConnected) {
+            prevModelUrlRef.current = null;
+            return;
+          }
+          prevModelUrlRef.current = currentUrl;
+          initializeLive2D();
+        }, 120);
+      }
+    } catch (error) {
+      console.error('Error processing model URL:', error);
+    }
+
+    return () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    };
+  }, [modelInfo?.url, modelInfo?.kScale, canvasRef]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      console.warn('[Live2D] WebGL context lost; awaiting restore.');
+    };
+
+    const handleContextRestored = () => {
+      if (!modelInfo?.url || !canvas.isConnected) return;
+      const { baseUrl, modelDir, modelFileName } = parseModelUrl(modelInfo.url);
+      if (baseUrl && modelDir) {
+        console.info('[Live2D] WebGL context restored; re-initializing model.');
+        updateModelConfig(baseUrl, modelDir, modelFileName, Number(modelInfo.kScale));
+        initializeLive2D();
+      }
+    };
+
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+
+    return () => {
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+    };
+  }, [canvasRef, modelInfo?.url, modelInfo?.kScale]);
+
+  useEffect(() => () => {
+    prevModelUrlRef.current = null;
+    releaseLive2D();
+  }, []);
 
   const getModelPosition = useCallback(() => {
     const adapter = (window as any).getLAppAdapter?.();

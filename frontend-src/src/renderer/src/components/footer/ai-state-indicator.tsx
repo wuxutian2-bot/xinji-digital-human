@@ -10,7 +10,7 @@ function AIStateIndicator(): JSX.Element {
 
   const isSpeaking = aiState === 'thinking-speaking';
   const isListening = aiState === 'listening';
-  const dotColor = isSpeaking ? '#F6C868' : isListening ? '#45F0F8' : '#3CE6EE';
+  const dotColor = isSpeaking ? 'var(--xp-amber)' : isListening ? 'var(--xp-violet)' : 'var(--xp-cyan)';
 
   return (
     <Box {...styles.container}>

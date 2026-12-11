@@ -1,10 +1,12 @@
+import asyncio
 import os
 import json
+from dataclasses import dataclass, field
 from uuid import uuid4
 from datetime import datetime
 from fastapi import APIRouter, WebSocket, UploadFile, File, Response
 from starlette.responses import JSONResponse
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocketDisconnect, WebSocketState
 from loguru import logger
 from .asr.audio_input import MAX_UPLOAD_BYTES, decode_wav
 from .service_context import ServiceContext
@@ -13,8 +15,34 @@ from .proxy_handler import ProxyHandler
 from .auth.routes import extract_token_from_websocket, get_memory_mode
 
 
+@dataclass
+class _ClientConnection:
+    user_id: str | None
+    task: asyncio.Task
+    stopped: asyncio.Event = field(default_factory=asyncio.Event)
+    stopping: bool = False
+
+
+class ClientConnections:
+    """Active client sockets, including those still initializing."""
+
+    def __init__(self):
+        self.sockets: dict[WebSocket, _ClientConnection] = {}
+
+    def count(self) -> int:
+        return len(self.sockets)
+
+    async def disconnect_user(self, user_id: str) -> None:
+        connections = [connection for connection in self.sockets.values() if connection.user_id == user_id]
+        for connection in connections:
+            if not connection.stopping:
+                connection.stopping = True
+                connection.task.cancel()
+        await asyncio.gather(*(connection.stopped.wait() for connection in connections))
+
+
 def init_client_ws_route(
-    default_context_cache: ServiceContext, auth_service=None
+    default_context_cache: ServiceContext, auth_service=None, connections: ClientConnections | None = None,
 ) -> APIRouter:
     """
     Create and return API routes for handling the `/client-ws` WebSocket connections.
@@ -28,6 +56,7 @@ def init_client_ws_route(
 
     router = APIRouter()
     ws_handler = WebSocketHandler(default_context_cache)
+    connections = connections or ClientConnections()
 
     @router.websocket("/client-ws")
     async def websocket_endpoint(websocket: WebSocket):
@@ -42,10 +71,11 @@ def init_client_ws_route(
             if user is None:
                 await websocket.close(code=4401, reason="Authentication required")
                 return
-        await websocket.accept()
         client_uid = str(uuid4())
-
+        connection = _ClientConnection(user.id if user else None, asyncio.current_task())
+        connections.sockets[websocket] = connection
         try:
+            await websocket.accept()
             await ws_handler.handle_new_connection(
                 websocket,
                 client_uid,
@@ -54,11 +84,25 @@ def init_client_ws_route(
             )
             await ws_handler.handle_websocket_communication(websocket, client_uid)
         except WebSocketDisconnect:
-            await ws_handler.handle_disconnect(client_uid)
+            pass
+        except asyncio.CancelledError:
+            if not connection.stopping:
+                raise
+            if websocket.application_state != WebSocketState.DISCONNECTED:
+                try:
+                    await websocket.close(code=4401, reason="Session revoked")
+                except (OSError, RuntimeError, WebSocketDisconnect):
+                    pass
         except Exception as e:
             logger.error(f"Error in WebSocket connection: {e}")
-            await ws_handler.handle_disconnect(client_uid)
             raise
+        finally:
+            connection.stopping = True
+            try:
+                await ws_handler.handle_disconnect(client_uid)
+            finally:
+                connections.sockets.pop(websocket, None)
+                connection.stopped.set()
 
     return router
 

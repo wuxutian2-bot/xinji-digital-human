@@ -1,13 +1,135 @@
 <!doctype html>
-<html>
+<html lang="zh-CN" data-theme="starry">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>心迹 · 陪你慢慢说</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('xinji-theme');
+          var theme = saved === 'morning' || saved === 'starry' ? saved : 'starry';
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.classList.toggle('dark', theme === 'starry');
+          document.documentElement.classList.toggle('light', theme === 'morning');
+          document.documentElement.style.colorScheme = theme === 'morning' ? 'light' : 'dark';
+        } catch (e) {
+          document.documentElement.dataset.theme = 'starry';
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #131024;
+        color: #f4f1fa;
+        font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      }
+      html[data-theme="morning"], html[data-theme="morning"] body {
+        background: #f5efe8;
+        color: #2b2320;
+      }
+      #xp-boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 24px;
+        text-align: center;
+        background: radial-gradient(circle at 20% 20%, rgba(154, 128, 232, 0.16), transparent 48%), linear-gradient(180deg, #161229 0%, #110e21 100%);
+        color: #b2abc7;
+      }
+      html[data-theme="morning"] #xp-boot-splash {
+        background: radial-gradient(circle at 18% 15%, rgba(244, 186, 138, 0.22), transparent 46%), linear-gradient(180deg, #faf4ec 0%, #f4ede5 100%);
+        color: #6f625b;
+      }
+      #xp-boot-msg {
+        font-size: 15px;
+        color: #f4f1fa;
+      }
+      html[data-theme="morning"] #xp-boot-msg {
+        color: #2b2320;
+      }
+      #xp-boot-splash .xp-boot-dot {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: 3px solid rgba(244, 184, 110, 0.26);
+        border-top-color: #f4b86e;
+        animation: xp-spin 0.9s linear infinite;
+      }
+      html[data-theme="morning"] #xp-boot-splash .xp-boot-dot {
+        border-color: rgba(212, 121, 70, 0.24);
+        border-top-color: #d47946;
+      }
+      #xp-boot-splash button {
+        margin-top: 8px;
+        padding: 9px 18px;
+        border: 0;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #fad089, #ec9d5e);
+        color: #231710;
+        font-weight: 700;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      html[data-theme="morning"] #xp-boot-splash button {
+        background: linear-gradient(135deg, #df8552, #c9653b);
+        color: #ffffff;
+      }
+      @keyframes xp-spin {
+        to { transform: rotate(360deg); }
+      }
+    </style>
   </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="xp-boot-splash">
+        <div class="xp-boot-dot"></div>
+        <div id="xp-boot-msg">正在连接心迹…</div>
+        <div id="xp-boot-sub" style="font-size:12.5px;max-width:320px;line-height:1.6">首次打开可能需要数秒加载资源</div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        function showFallback(title, detail) {
+          if (window.__XINJI_APP_MOUNTED__) return;
+          var msg = document.getElementById('xp-boot-msg');
+          var sub = document.getElementById('xp-boot-sub');
+          var box = document.getElementById('xp-boot-splash');
+          if (!box) return;
+          if (msg) msg.textContent = title;
+          if (sub) sub.textContent = detail;
+          if (!document.getElementById('xp-boot-retry')) {
+            var btn = document.createElement('button');
+            btn.id = 'xp-boot-retry';
+            btn.textContent = '刷新重试';
+            btn.onclick = function () { location.reload(); };
+            box.appendChild(btn);
+          }
+        }
+        window.addEventListener('error', function (e) {
+          if (window.__XINJI_APP_MOUNTED__) return;
+          var target = e && e.target;
+          if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+            showFallback('页面资源加载失败', '当前网络访问服务器不稳定，请点右上角「在浏览器中打开」或点击下方重试。');
+          } else if (e && e.message) {
+            showFallback('页面启动异常', String(e.message).slice(0, 160));
+          }
+        }, true);
+        setTimeout(function () {
+          if (!window.__XINJI_APP_MOUNTED__) {
+            showFallback('加载超时', '当前网络较慢，请稍候点击下方重试，或点击右上角「在浏览器中打开」。');
+          }
+        }, 18000);
+      })();
+    </script>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

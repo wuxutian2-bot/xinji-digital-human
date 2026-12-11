@@ -63,45 +63,39 @@ export class LAppDelegate {
    * Initialize the application.
    */
   public initialize(): boolean {
-    // Comment out the following code since canvas already exists in DOM
-    // let parent = document.getElementById('live2d');
-    // if (parent) {
-    //   parent.appendChild(canvas!);
-    // } else {
-    //   document.body.appendChild(canvas!);
-    // }
+    if (!canvas || !gl || !canvas.isConnected || gl.isContextLost()) {
+      console.warn('Live2D canvas or WebGL context unavailable during initialize');
+      return false;
+    }
 
     if (LAppDefine.CanvasSize === 'auto') {
       this._resizeCanvas();
     } else {
-      canvas!.width = LAppDefine.CanvasSize.width;
-      canvas!.height = LAppDefine.CanvasSize.height;
+      canvas.width = LAppDefine.CanvasSize.width;
+      canvas.height = LAppDefine.CanvasSize.height;
     }
 
-    if (!frameBuffer) {
-      frameBuffer = gl!.getParameter(gl!.FRAMEBUFFER_BINDING);
-    }
+    frameBuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING);
 
     // 透過設定
     // 透明设置
-    gl!.enable(gl!.BLEND);
-    gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-    const supportTouch: boolean = 'ontouchend' in canvas!;
-
-    if (supportTouch) {
-      // タッチ関連コールバック関数登録
-      // 注册触摸相关回调函数
-      canvas!.addEventListener('touchstart', onTouchBegan, { passive: true });
-      canvas!.addEventListener('touchmove', onTouchMoved, { passive: true });
-      canvas!.addEventListener('touchend', onTouchEnded, { passive: true });
-      canvas!.addEventListener('touchcancel', onTouchCancel, { passive: true });
-    } else {
-      // マウス関連コールバック関数登録
-      // 注册鼠标相关回调函数
-      canvas!.addEventListener('mousedown', onClickBegan, { passive: true });
-      canvas!.addEventListener('mousemove', onMouseMoved, { passive: true });
-      canvas!.addEventListener('mouseup', onClickEnded, { passive: true });
+    if (this._boundCanvas !== canvas) {
+      this._unbindCanvasEvents();
+      this._boundCanvas = canvas;
+      this._boundTouch = 'ontouchend' in canvas;
+      if (this._boundTouch) {
+        canvas.addEventListener('touchstart', onTouchBegan, { passive: true });
+        canvas.addEventListener('touchmove', onTouchMoved, { passive: true });
+        canvas.addEventListener('touchend', onTouchEnded, { passive: true });
+        canvas.addEventListener('touchcancel', onTouchCancel, { passive: true });
+      } else {
+        canvas.addEventListener('mousedown', onClickBegan, { passive: true });
+        canvas.addEventListener('mousemove', onMouseMoved, { passive: true });
+        canvas.addEventListener('mouseup', onClickEnded, { passive: true });
+      }
     }
 
     // AppViewの初期化
@@ -117,6 +111,9 @@ export class LAppDelegate {
    * Resize canvas and re-initialize view.
    */
   public onResize(): void {
+    if (!canvas || !gl || !canvas.isConnected || gl.isContextLost()) {
+      return;
+    }
     this._resizeCanvas();
     
     // Ensure view is properly initialized
@@ -144,21 +141,54 @@ export class LAppDelegate {
     }
   }
 
+  private _unbindCanvasEvents(): void {
+    if (!this._boundCanvas) {
+      return;
+    }
+    if (this._boundTouch) {
+      this._boundCanvas.removeEventListener('touchstart', onTouchBegan);
+      this._boundCanvas.removeEventListener('touchmove', onTouchMoved);
+      this._boundCanvas.removeEventListener('touchend', onTouchEnded);
+      this._boundCanvas.removeEventListener('touchcancel', onTouchCancel);
+    } else {
+      this._boundCanvas.removeEventListener('mousedown', onClickBegan);
+      this._boundCanvas.removeEventListener('mousemove', onMouseMoved);
+      this._boundCanvas.removeEventListener('mouseup', onClickEnded);
+    }
+    this._boundCanvas = null;
+  }
+
   /**
    * 解放する。
    */
   public release(): void {
-    this._textureManager!.release();
-    this._textureManager = null;
+    if (this._rafId !== null) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    this._unbindCanvasEvents();
 
-    this._view!.release();
-    this._view = null;
+    if (this._textureManager) {
+      this._textureManager.release();
+      this._textureManager = null;
+    }
+
+    if (this._view) {
+      this._view.release();
+      this._view = null;
+    }
+
+    frameBuffer = null;
 
     // リソースを解放
     LAppLive2DManager.releaseInstance();
 
     // Cubism SDKの解放
-    CubismFramework.dispose();
+    try {
+      CubismFramework.dispose();
+    } catch {
+      // Ignore if CubismFramework was not started or already disposed.
+    }
   }
 
   /**
@@ -166,12 +196,25 @@ export class LAppDelegate {
    * 执行处理。
    */
   public run(): void {
+    if (this._rafId !== null) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+
     // メインループ
     // 主循环
     const loop = (): void => {
       // インスタンスの有無の確認
       // 检查实例是否存在
-      if (s_instance == null) {
+      if (
+        s_instance == null ||
+        !gl ||
+        !canvas ||
+        !canvas.isConnected ||
+        gl.isContextLost() ||
+        !this._view
+      ) {
+        this._rafId = null;
         return;
       }
 
@@ -179,7 +222,7 @@ export class LAppDelegate {
       if (LAppDefine.ENABLE_LIMITED_FRAME_RATE) {
         LAppPal.updateTime(false);
         if (LAppPal.getDeltaTime() < 1 / LAppDefine.LIMITED_FRAME_RATE) {
-          requestAnimationFrame(loop);
+          this._rafId = requestAnimationFrame(loop);
           return;
         }
       }
@@ -189,33 +232,32 @@ export class LAppDelegate {
 
       // 画面の初期化
       // 屏幕初始化
-      gl!.clearColor(0.0, 0.0, 0.0, 1.0);
+      gl.clearColor(0.0, 0.0, 0.0, 0.0);
 
       // 深度テストを有効化
       // 启用深度测试
-      gl!.enable(gl!.DEPTH_TEST);
+      gl.enable(gl.DEPTH_TEST);
 
       // 近くにある物体は、遠くにある物体を覆い隠す
       // 近距离的物体会遮挡远距离的物体
-      gl!.depthFunc(gl!.LEQUAL);
+      gl.depthFunc(gl.LEQUAL);
 
       // カラーバッファや深度バッファをクリアする
       // 清除颜色缓冲区和深度缓冲区
-      // gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl!.clear(gl!.DEPTH_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      gl!.clearDepth(1.0);
+      gl.clearDepth(1.0);
 
       // 透過設定
-      gl!.enable(gl!.BLEND);
-      gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
       // 描画更新
-      this._view!.render();
+      this._view.render();
 
       // ループのために再帰呼び出し
       // 递归调用以进行循环
-      requestAnimationFrame(loop);
+      this._rafId = requestAnimationFrame(loop);
     };
     loop();
   }
@@ -306,6 +348,9 @@ export class LAppDelegate {
     this._mouseX = 0.0;
     this._mouseY = 0.0;
     this._isEnd = false;
+    this._rafId = null;
+    this._boundCanvas = null;
+    this._boundTouch = false;
 
     this._cubismOption = new Option();
     this._view = new LAppView();
@@ -354,6 +399,9 @@ export class LAppDelegate {
   _mouseY: number; // マウスY座標 // 鼠标Y坐标
   _isEnd: boolean; // APP終了しているか // APP是否已结束
   _textureManager: LAppTextureManager | null; // テクスチャマネージャー // 纹理管理器
+  _rafId: number | null;
+  _boundCanvas: HTMLCanvasElement | null;
+  _boundTouch: boolean;
 }
 
 /**

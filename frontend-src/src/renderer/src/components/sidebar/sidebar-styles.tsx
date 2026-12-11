@@ -8,24 +8,24 @@ const commonStyles = {
       width: '5px',
     },
     '&::-webkit-scrollbar-track': {
-      bg: 'rgba(12, 36, 70, 0.4)',
+      bg: 'var(--xp-scroll-track)',
       borderRadius: 'full',
     },
     '&::-webkit-scrollbar-thumb': {
-      bg: 'rgba(60, 230, 238, 0.35)',
+      bg: 'var(--xp-scroll-thumb)',
       borderRadius: 'full',
     },
   },
   panel: {
     border: '1px solid',
-    borderColor: 'rgba(72, 212, 236, 0.32)',
+    borderColor: 'var(--xp-line)',
     borderRadius: '16px',
-    bg: 'rgba(13, 35, 68, 0.72)',
+    bg: 'var(--xp-panel-2)',
   },
   title: {
     fontSize: 'lg',
     fontWeight: 'semibold',
-    color: '#EAF4FF',
+    color: 'var(--xp-heading)',
     mb: 4,
   },
 };
@@ -38,9 +38,7 @@ export const sidebarStyles = {
       top: 0,
       height: '100%',
       width: 'min(450px, calc(100vw - 24px))',
-      backgroundImage: `linear-gradient(180deg, rgba(6, 22, 49, 0.84) 0%, rgba(9, 31, 66, 0.90) 100%), url('/ppt-assets/bg-starry.png')`,
-      backgroundSize: 'cover',
-      backgroundPosition: 'left center',
+      background: 'var(--xp-sidebar-bg)',
       transform: isCollapsed
         ? 'translateX(calc(-100% + 24px))'
         : 'translateX(0)',
@@ -61,8 +59,8 @@ export const sidebarStyles = {
       alignItems: 'center',
       justifyContent: 'center',
       cursor: 'pointer',
-      color: '#7CE8F4',
-      _hover: { color: '#FFFFFF', bg: 'rgba(60, 230, 238, 0.14)' },
+      color: 'var(--xp-soft)',
+      _hover: { color: 'var(--xp-heading)', bg: 'var(--xp-panel-hover)' },
       bg: 'transparent',
       transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
       zIndex: 5,
@@ -130,7 +128,7 @@ export const sidebarStyles = {
       p: 2,
       borderRadius: 'md',
       _hover: {
-        bg: 'whiteAlpha.100',
+        bg: 'var(--xp-panel-hover)',
       },
     },
   },
@@ -140,7 +138,7 @@ export const sidebarStyles = {
       display: 'flex',
       position: 'relative',
       _hover: {
-        bg: 'whiteAlpha.100',
+        bg: 'var(--xp-panel-hover)',
       },
       py: 1,
       px: 2,
@@ -153,14 +151,14 @@ export const sidebarStyles = {
     },
     text: {
       fontSize: 'xs',
-      color: '#EAF4FF',
+      color: 'var(--xp-text)',
     },
     dot: {
       position: 'absolute',
       w: '2',
       h: '2',
       borderRadius: 'full',
-      bg: '#3CE6EE',
+      bg: 'var(--xp-accent)',
       top: '2',
     },
   },
@@ -176,20 +174,20 @@ export const sidebarStyles = {
     historyItem: {
       mb: 3,
       p: 3.5,
-      borderRadius: '12px',
-      bg: 'rgba(19, 46, 82, 0.85)',
-      border: '1px solid rgba(72, 212, 236, 0.32)',
+      borderRadius: '14px',
+      bg: 'var(--xp-panel-2)',
+      border: '1px solid var(--xp-line)',
       cursor: 'pointer',
       transition: 'all 0.2s',
       _hover: {
-        bg: 'rgba(26, 65, 114, 0.92)',
-        borderColor: '#3CE6EE',
+        bg: 'var(--xp-panel-hover)',
+        borderColor: 'var(--xp-line-strong)',
       },
     },
     historyItemSelected: {
-      bg: 'rgba(14, 86, 186, 0.65)',
+      bg: 'var(--xp-accent-soft)',
       borderLeft: '4px solid',
-      borderColor: '#3CE6EE',
+      borderColor: 'var(--xp-accent)',
     },
     historyHeader: {
       display: 'flex',
@@ -199,43 +197,45 @@ export const sidebarStyles = {
     },
     timestamp: {
       fontSize: 'xs',
-      color: '#8CC2F0',
+      color: 'var(--xp-muted)',
       fontFamily: 'mono',
     },
     deleteButton: {
       variant: 'ghost' as const,
       colorScheme: 'red' as const,
       size: 'sm' as const,
-      color: '#FCA5A5',
+      color: 'var(--xp-danger)',
       opacity: 0.85,
       _hover: {
         opacity: 1,
-        bg: 'rgba(248, 113, 113, 0.16)',
+        bg: 'var(--xp-danger-bg)',
       },
     },
     messagePreview: {
       fontSize: 'sm',
-      color: '#EAF4FF',
+      color: 'var(--xp-text)',
       noOfLines: 2,
       overflow: 'hidden',
       textOverflow: 'ellipsis',
     },
     drawer: {
       content: {
-        background: '#081D3D',
+        background: 'var(--xp-panel-solid)',
+        color: 'var(--xp-text)',
+        borderRight: '1px solid var(--xp-line)',
         maxWidth: '440px',
         marginTop: isElectron ? '30px' : '0',
         height: isElectron ? 'calc(100vh - 30px)' : '100vh',
       },
       title: {
-        color: '#FFFFFF',
+        color: 'var(--xp-heading)',
       },
       closeButton: {
-        color: '#FFFFFF',
+        color: 'var(--xp-soft)',
       },
       actionButton: {
-        color: '#3CE6EE',
-        borderColor: '#3CE6EE',
+        color: 'var(--xp-accent)',
+        borderColor: 'var(--xp-line-strong)',
         variant: 'outline' as const,
       },
     },
@@ -333,7 +333,7 @@ export const sidebarStyles = {
       transition: 'all 0.2s',
       cursor: 'pointer',
       _hover: {
-        bg: 'whiteAlpha.100',
+        bg: 'var(--xp-panel-hover)',
       },
     },
     iframe: {
@@ -353,7 +353,8 @@ export const sidebarStyles = {
     },
     tabs: {
       width: '100%',
-      bg: 'rgba(15, 40, 74, 0.85)',
+      bg: 'var(--xp-panel-2)',
+      border: '1px solid var(--xp-line)',
       borderRadius: 'lg',
       p: '1',
     },
@@ -362,7 +363,7 @@ export const sidebarStyles = {
       gap: '2',
     },
     trigger: {
-      color: '#9EC5E8',
+      color: 'var(--xp-soft)',
       display: 'flex',
       alignItems: 'center',
       gap: 2,
@@ -370,12 +371,12 @@ export const sidebarStyles = {
       py: 2,
       borderRadius: 'md',
       _hover: {
-        color: '#FFFFFF',
-        bg: 'whiteAlpha.100',
+        color: 'var(--xp-heading)',
+        bg: 'var(--xp-panel-hover)',
       },
       _selected: {
-        color: '#061B36',
-        bg: '#3CE6EE',
+        color: 'var(--xp-accent-ink)',
+        bg: 'var(--xp-accent)',
       },
     },
   },
@@ -387,7 +388,7 @@ export const sidebarStyles = {
     sectionTitle: {
       fontSize: 'lg',
       fontWeight: 'semibold',
-      color: '#FFFFFF',
+      color: 'var(--xp-heading)',
       mb: 3,
     },
     inviteBox: {
@@ -395,11 +396,11 @@ export const sidebarStyles = {
       gap: 2,
     },
     input: {
-      bg: 'rgba(15, 40, 74, 0.85)',
-      border: '1px solid rgba(72, 212, 236, 0.35)',
-      color: '#FFFFFF',
+      bg: 'var(--xp-input-bg)',
+      border: '1px solid var(--xp-line)',
+      color: 'var(--xp-text)',
       _placeholder: {
-        color: '#8AB4DB',
+        color: 'var(--xp-muted)',
       },
     },
     memberList: {
@@ -413,32 +414,34 @@ export const sidebarStyles = {
       alignItems: 'center',
       p: 2,
       borderRadius: 'md',
-      bg: 'rgba(15, 40, 74, 0.85)',
+      bg: 'var(--xp-panel-2)',
+      border: '1px solid var(--xp-line-soft)',
     },
     memberText: {
-      color: '#FFFFFF',
+      color: 'var(--xp-text)',
       fontSize: 'sm',
     },
     removeButton: {
       size: 'sm',
-      color: 'red.300',
+      color: 'var(--xp-danger)',
       bg: 'transparent',
       _hover: {
-        bg: 'whiteAlpha.200',
+        bg: 'var(--xp-danger-bg)',
       },
     },
     button: {
-      color: '#FFFFFF',
-      bg: 'rgba(20, 56, 102, 0.85)',
+      color: 'var(--xp-accent-ink)',
+      bg: 'var(--xp-accent)',
       _hover: {
-        bg: 'rgba(28, 76, 136, 0.95)',
+        opacity: 0.9,
       },
     },
     clipboardButton: {
-      color: '#FFFFFF',
+      color: 'var(--xp-soft)',
       bg: 'transparent',
       _hover: {
-        bg: 'whiteAlpha.200',
+        bg: 'var(--xp-panel-hover)',
+        color: 'var(--xp-heading)',
       },
       size: 'sm',
     },
@@ -456,26 +459,26 @@ export const sidebarStyles = {
       justifyContent: 'center',
     },
     icon: {
-      color: '#3CE6EE',
+      color: 'var(--xp-accent)',
       boxSize: '14px',
     },
     text: {
       fontSize: 'xs',
-      color: '#9EC5E8',
+      color: 'var(--xp-soft)',
       fontStyle: 'italic',
     },
     spinner: {
       size: 'xs',
-      color: '#3CE6EE',
+      color: 'var(--xp-accent)',
       ml: 0,
     },
     completedIcon: {
-      color: '#3CE6EE',
+      color: 'var(--xp-success)',
       boxSize: '14px',
       ml: 0,
     },
     errorIcon: {
-      color: '#FCA5A5',
+      color: 'var(--xp-danger)',
       boxSize: '14px',
       ml: 0,
     },
@@ -493,13 +496,12 @@ export const chatPanelStyles = css`
   }
 
   .cs-message__content {
-    background: linear-gradient(135deg, rgba(24, 56, 94, 0.92) 0%, rgba(16, 40, 72, 0.94) 100%) !important;
-    border: 1px solid rgba(72, 218, 238, 0.42) !important;
-    border-top: 3px solid #3CE6EE !important;
-    box-shadow: 0 8px 24px rgba(4, 14, 32, 0.42) !important;
-    border-radius: 4px 16px 16px 16px !important;
+    background: var(--xp-bubble-ai-bg) !important;
+    border: 1px solid var(--xp-bubble-ai-line) !important;
+    box-shadow: var(--xp-glass-shadow) !important;
+    border-radius: 6px 16px 16px 16px !important;
     padding: 10px 14px !important;
-    color: #F2F8FF !important;
+    color: var(--xp-bubble-ai-ink) !important;
     font-size: 0.94rem !important;
     line-height: 1.65 !important;
     margin-top: 6px !important;
@@ -511,27 +513,25 @@ export const chatPanelStyles = css`
   }
 
   .cs-message--outgoing .cs-message__content {
-    background: linear-gradient(135deg, #0E58C2 0%, #0A3E91 100%) !important;
-    border: 1px solid rgba(90, 232, 245, 0.55) !important;
-    border-top: 3px solid #53F1FA !important;
-    border-radius: 16px 4px 16px 16px !important;
-    color: #FFFFFF !important;
-    box-shadow: 0 8px 22px rgba(10, 62, 145, 0.45) !important;
+    background: var(--xp-bubble-user-bg) !important;
+    border: 1px solid var(--xp-bubble-user-line) !important;
+    border-radius: 16px 6px 16px 16px !important;
+    color: var(--xp-bubble-user-ink) !important;
+    box-shadow: var(--xp-accent-glow) !important;
   }
 
   .cs-message--outgoing .cs-message__html-content,
   .cs-message--outgoing .cs-message__custom-content,
   .cs-message--outgoing .cs-message__text {
-    color: #FFFFFF !important;
+    color: var(--xp-bubble-user-ink) !important;
   }
 
   .cs-chat-container {
-    background: rgba(11, 29, 58, 0.66) !important;
+    background: var(--xp-chat-container-bg) !important;
     backdrop-filter: blur(12px) !important;
-    border: 1px solid rgba(68, 214, 236, 0.30) !important;
-    border-radius: 16px !important;
+    border: 1px solid var(--xp-line) !important;
+    border-radius: 18px !important;
     padding: 4px !important;
-    box-shadow: inset 0 1px 0 rgba(120, 230, 250, 0.16) !important;
   }
 
   .cs-main-container {
@@ -548,7 +548,7 @@ export const chatPanelStyles = css`
     left: 38px !important;
     font-size: 0.78rem !important;
     font-weight: 600 !important;
-    color: #7CE8F4 !important;
+    color: var(--xp-accent) !important;
   }
 
   .cs-message__content-wrapper {
@@ -557,9 +557,9 @@ export const chatPanelStyles = css`
   }
 
   .cs-avatar {
-    background: linear-gradient(135deg, #16488C 0%, #0D2D5E 100%) !important;
-    border: 1.5px solid #3CE6EE !important;
-    color: white !important;
+    background: var(--xp-panel-2) !important;
+    border: 1.5px solid var(--xp-line-strong) !important;
+    color: var(--xp-heading) !important;
     width: 32px !important;
     height: 32px !important;
     font-size: 13px !important;
@@ -568,12 +568,12 @@ export const chatPanelStyles = css`
     align-items: center !important;
     justify-content: center !important;
     border-radius: 50% !important;
-    box-shadow: 0 0 12px rgba(60, 230, 238, 0.35) !important;
   }
 
   .cs-message--outgoing .cs-avatar {
-    background: linear-gradient(135deg, #2CE0EA 0%, #0E6FD4 100%) !important;
-    color: #05162E !important;
+    background: var(--xp-accent-grad) !important;
+    border-color: transparent !important;
+    color: var(--xp-accent-ink) !important;
   }
 
   .cs-message__header {

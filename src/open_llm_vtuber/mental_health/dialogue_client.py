@@ -13,12 +13,18 @@ from openai import APIConnectionError, APIError, APITimeoutError, NOT_GIVEN, Not
 
 from ..agent.stateless_llm.openai_compatible_llm import AsyncLLM
 from ..agent.stateless_llm.stateless_llm_interface import StatelessLLMInterface
+from .route_metrics import RouteMetrics
 
 CLOUD_CONSENT_CTX: ContextVar[bool] = ContextVar("xinji_allow_cloud", default=False)
 DIALOGUE_FALLBACK_CTX: ContextVar[bool] = ContextVar(
     "xinji_dialogue_fallback", default=False
 )
 _LOCAL_GATES: dict[tuple[int, str, int], asyncio.Semaphore] = {}
+_ROUTE_METRICS = RouteMetrics("local_orpo", "fallback_deepseek", "local_busy_declined_cloud")
+
+
+def get_dialogue_route_metrics() -> dict:
+    return _ROUTE_METRICS.snapshot()
 
 
 def reset_local_gates() -> None:
@@ -116,6 +122,7 @@ class DialogueClient(StatelessLLMInterface):
             if self._fallback_client is not None and allow_cloud:
                 DIALOGUE_FALLBACK_CTX.set(True)
                 self.last_route = "fallback_deepseek"
+                _ROUTE_METRICS.record(self.last_route)
                 logger.info("Local dialogue slot busy; routing turn to cloud fallback")
                 async with aclosing(
                     self._fallback_client.chat_completion(normalized, system, tools)
@@ -125,6 +132,7 @@ class DialogueClient(StatelessLLMInterface):
                 return
             if not allow_cloud:
                 self.last_route = "local_busy_declined_cloud"
+                _ROUTE_METRICS.record(self.last_route)
                 yield (
                     "本地对话服务当前较忙，因你未授权云端处理，本轮未发送至外部服务。"
                     "你可以稍后重试，也可以在「我的心迹 → 数据与隐私」开启云端兜底后重试。"
@@ -137,6 +145,7 @@ class DialogueClient(StatelessLLMInterface):
         first_emitted = False
         try:
             self.last_route = "local_orpo"
+            _ROUTE_METRICS.record(self.last_route)
             async with aclosing(
                 self._client.chat_completion(normalized, system, tools)
             ) as stream:
@@ -175,12 +184,14 @@ class DialogueClient(StatelessLLMInterface):
             if self._fallback_client is not None and allow_cloud:
                 DIALOGUE_FALLBACK_CTX.set(True)
                 self.last_route = "fallback_deepseek"
+                _ROUTE_METRICS.record(self.last_route)
                 logger.warning(
                     "Local dialogue unavailable before first chunk ({}); switching to cloud fallback",
                     type(exc).__name__,
                 )
             elif not allow_cloud:
                 self.last_route = "local_busy_declined_cloud"
+                _ROUTE_METRICS.record(self.last_route)
                 yield (
                     "本地对话服务暂未连接，因你未授权云端处理，本轮未发送至外部服务。"
                     "你可以稍后重试，也可以在「我的心迹 → 数据与隐私」开启云端兜底后重试。"

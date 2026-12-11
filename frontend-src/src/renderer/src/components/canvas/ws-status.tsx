@@ -19,7 +19,7 @@ const WebSocketStatus = memo((): JSX.Element => {
     color, textKey, handleClick, isDisconnected,
   } = useWSStatus();
 
-  const dotColor = color === 'green.500' ? '#43F2FA' : color === 'yellow.500' ? '#FCD34D' : '#FCA5A5';
+  const dotColor = color === 'green.500' ? 'var(--xp-success)' : color === 'yellow.500' ? 'var(--xp-amber)' : 'var(--xp-danger)';
 
   return (
     <Box

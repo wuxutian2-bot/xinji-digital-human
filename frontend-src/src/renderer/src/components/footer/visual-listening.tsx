@@ -86,8 +86,16 @@ export function VisualListening() {
   const label = enabled ? `关闭本地视觉倾听（${status}）` : '开启本地视觉倾听（摄像头仅在本机处理）';
   return (
     <IconButton aria-label={label} title={label} aria-pressed={enabled}
-      color={enabled ? '#051933' : '#7AE8F5'} bg={enabled ? '#7AE8F5' : 'rgba(18,46,84,0.88)'}
-      border="1px solid #3986a2" {...footerStyles.footer.actionButton}
+      color={enabled ? 'var(--xp-accent-ink)' : 'var(--xp-soft)'}
+      bg={enabled ? 'var(--xp-accent-grad)' : 'var(--xp-panel)'}
+      border="1px solid"
+      borderColor={enabled ? 'transparent' : 'var(--xp-line)'}
+      _hover={{
+        bg: enabled ? 'var(--xp-accent-grad-hover)' : 'var(--xp-panel-hover)',
+        borderColor: 'var(--xp-line-strong)',
+        color: enabled ? 'var(--xp-accent-ink)' : 'var(--xp-heading)',
+      }}
+      {...footerStyles.footer.actionButton}
       onClick={() => { setStatus('正在启动'); setEnabled(value => !value); }}>
       <FiEye />
     </IconButton>

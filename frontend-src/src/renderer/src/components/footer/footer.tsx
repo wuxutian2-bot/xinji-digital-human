@@ -42,7 +42,6 @@ const ToggleButton = memo(({ isCollapsed, onToggle }: ToggleButtonProps) => (
   <Box
     {...footerStyles.footer.toggleButton}
     onClick={onToggle}
-    color="#7AE8F5"
     style={{
       transform: isCollapsed ? 'rotate(180deg)' : 'rotate(0deg)',
     }}
@@ -58,14 +57,14 @@ const ActionButtons = memo(({ micOn, onMicToggle, onInterrupt }: ActionButtonsPr
     <IconButton
       aria-label={micOn ? '关闭麦克风' : '开启麦克风'}
       title={micOn ? '本机语音识别已开启（点击关闭）' : '开启本机 SenseVoice 语音交流'}
-      bg={micOn ? 'linear-gradient(135deg, #3FEBF5 0%, #149EC8 100%)' : 'rgba(18, 46, 84, 0.88)'}
-      color={micOn ? '#051933' : '#7AE8F5'}
-      border="1.5px solid"
-      borderColor={micOn ? '#6FF7FF' : 'rgba(72, 218, 238, 0.48)'}
-      boxShadow={micOn ? '0 0 18px rgba(60, 230, 238, 0.5)' : '0 4px 14px rgba(4, 15, 34, 0.4)'}
+      bg={micOn ? 'var(--xp-accent-grad)' : 'var(--xp-panel)'}
+      color={micOn ? 'var(--xp-accent-ink)' : 'var(--xp-accent)'}
+      border="1px solid"
+      borderColor={micOn ? 'transparent' : 'var(--xp-line)'}
+      boxShadow={micOn ? 'var(--xp-accent-glow)' : 'none'}
       _hover={{
-        bg: micOn ? '#4BF2FA' : 'rgba(26, 66, 118, 0.95)',
-        borderColor: '#4BF2FA',
+        bg: micOn ? 'var(--xp-accent-grad-hover)' : 'var(--xp-panel-hover)',
+        borderColor: 'var(--xp-line-strong)',
       }}
       {...footerStyles.footer.actionButton}
       onClick={onMicToggle}
@@ -84,14 +83,13 @@ const ActionButtons = memo(({ micOn, onMicToggle, onInterrupt }: ActionButtonsPr
     <IconButton
       aria-label="打断回应"
       title="打断当前语音与动作，立即恢复倾听"
-      bg="rgba(34, 52, 86, 0.88)"
-      color="#F7C968"
-      border="1.5px solid"
-      borderColor="rgba(247, 201, 104, 0.52)"
-      boxShadow="0 4px 14px rgba(4, 15, 34, 0.4)"
+      bg="var(--xp-panel)"
+      color="var(--xp-amber)"
+      border="1px solid"
+      borderColor="var(--xp-line)"
       _hover={{
-        bg: 'rgba(54, 78, 122, 0.95)',
-        borderColor: '#F9D984',
+        bg: 'var(--xp-amber-soft)',
+        borderColor: 'var(--xp-line-strong)',
       }}
       {...footerStyles.footer.actionButton}
       onClick={onInterrupt}

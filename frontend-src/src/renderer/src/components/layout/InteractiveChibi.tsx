@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
-const lines = [
+const CHIBI_LINES = [
+  "今天只想说说，不想听建议也没关系。",
   "累了的话，先不用整理好情绪再开口。",
   "我会记得你慢慢发生的变化。",
-  "点我一下，或者把我拖到你喜欢的位置吧 ✨",
-  "今天只想说说，不想听建议也没关系。",
   "每一小步，都算数。",
+  "点我一下，或者把我拖到你喜欢的位置吧 ✨",
 ];
 
-/** Draggable, clickable mascot for the login stage. */
+/** Draggable, clickable mascot: bubble follows the chibi and auto-dismisses after speaking. */
 export function InteractiveChibi() {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{
@@ -19,24 +19,26 @@ export function InteractiveChibi() {
     oy: number;
     moved: boolean;
   } | null>(null);
-  const timer = useRef<number | null>(null);
+  const happyTimer = useRef<number | null>(null);
+  const bubbleTimer = useRef<number | null>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [happy, setHappy] = useState(false);
   const [lineIndex, setLineIndex] = useState<number | null>(null);
 
-  useEffect(
-    () => () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    },
-    [],
-  );
+  const clearTimers = () => {
+    if (happyTimer.current) window.clearTimeout(happyTimer.current);
+    if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
+  };
+
+  useEffect(() => clearTimers, []);
 
   const speak = () => {
-    setLineIndex((i) => (i === null ? 0 : (i + 1) % lines.length));
+    setLineIndex((i) => (i === null ? 0 : (i + 1) % CHIBI_LINES.length));
     setHappy(true);
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setHappy(false), 1200);
+    clearTimers();
+    happyTimer.current = window.setTimeout(() => setHappy(false), 1100);
+    bubbleTimer.current = window.setTimeout(() => setLineIndex(null), 3600);
   };
 
   const clamp = (x: number, y: number) => {
@@ -45,10 +47,10 @@ export function InteractiveChibi() {
     const rect = el.getBoundingClientRect();
     const baseLeft = rect.left - pos.x;
     const baseTop = rect.top - pos.y;
-    const minX = 8 - baseLeft;
-    const maxX = window.innerWidth - rect.width - 8 - baseLeft;
-    const minY = 8 - baseTop;
-    const maxY = window.innerHeight - rect.height - 8 - baseTop;
+    const minX = 12 - baseLeft;
+    const maxX = window.innerWidth - rect.width - 12 - baseLeft;
+    const minY = 56 - baseTop;
+    const maxY = window.innerHeight - rect.height - 12 - baseTop;
     return {
       x: Math.min(Math.max(x, minX), maxX),
       y: Math.min(Math.max(y, minY), maxY),
@@ -87,7 +89,14 @@ export function InteractiveChibi() {
         if (!d || d.id !== e.pointerId) return;
         const dx = e.clientX - d.sx;
         const dy = e.clientY - d.sy;
-        if (Math.hypot(dx, dy) > 5) d.moved = true;
+        if (Math.hypot(dx, dy) > 5) {
+          d.moved = true;
+          // Hide lingering bubble once user starts dragging the chibi around.
+          if (lineIndex !== null) {
+            setLineIndex(null);
+            if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
+          }
+        }
         setPos(clamp(d.ox + dx, d.oy + dy));
       }}
       onPointerUp={(e) => {
@@ -104,9 +113,10 @@ export function InteractiveChibi() {
     >
       {lineIndex !== null && (
         <div className="xp-chibi-bubble" role="status">
-          {lines[lineIndex]}
+          {CHIBI_LINES[lineIndex]}
         </div>
       )}
+      <span className="xp-chibi-halo" aria-hidden="true" />
       <img
         src={happy ? "/ppt-assets/chibi-wink.png" : "/ppt-assets/chibi-wand.png"}
         alt=""

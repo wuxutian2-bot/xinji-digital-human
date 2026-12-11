@@ -190,9 +190,13 @@ def init_product_routes(context, auth_service=None, voices=None, stores=None):
         # Async on purpose: the ContextVar set here is copied into the worker
         # thread that runs the synchronous endpoint handlers.
         if get_memory_mode(context) == "multi_user":
-            current_user.set(require_authenticated_user(request, auth_service))
+            user = require_authenticated_user(request, auth_service)
+            current_user.set(user)
+            with stores.track_request(user.id):
+                yield
         else:
             current_user.set(None)
+            yield
 
     router = APIRouter(
         prefix="/api/companion",

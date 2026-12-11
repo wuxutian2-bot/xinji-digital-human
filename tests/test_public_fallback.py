@@ -263,9 +263,9 @@ class PublicFallbackTests(unittest.IsolatedAsyncioTestCase):
                 transport=httpx.ASGITransport(app), base_url="http://test"
             ) as client:
                 registered = await client.post("/api/auth/register", json={
-                    "username": "fallback-user", "password": "test-passphrase-42",
+                    "username": "fallback-user@qq.com", "password": "test-passphrase-42",
                 })
-                self.assertEqual(registered.status_code, 201)
+                self.assertEqual(registered.status_code, 201, registered.text)
                 uid = registered.json()["user"]["id"]
                 profile = (await client.get("/api/companion/profile")).json()
                 self.assertIsNone(profile["consent"])

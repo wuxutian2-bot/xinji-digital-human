@@ -158,17 +158,20 @@ class WebSocketService {
     }
 
     try {
-      this.ws = new WebSocket(url);
+      const socket = new WebSocket(url);
+      this.ws = socket;
       this.currentState = 'CONNECTING';
       this.stateSubject.next('CONNECTING');
 
-      this.ws.onopen = () => {
+      socket.onopen = () => {
+        if (this.ws !== socket) return;
         this.currentState = 'OPEN';
         this.stateSubject.next('OPEN');
         this.initializeConnection();
       };
 
-      this.ws.onmessage = (event) => {
+      socket.onmessage = (event) => {
+        if (this.ws !== socket) return;
         try {
           const message = JSON.parse(event.data);
           this.messageSubject.next(message);
@@ -182,12 +185,14 @@ class WebSocketService {
         }
       };
 
-      this.ws.onclose = () => {
+      socket.onclose = () => {
+        if (this.ws !== socket) return;
         this.currentState = 'CLOSED';
         this.stateSubject.next('CLOSED');
       };
 
-      this.ws.onerror = () => {
+      socket.onerror = () => {
+        if (this.ws !== socket) return;
         this.currentState = 'CLOSED';
         this.stateSubject.next('CLOSED');
       };
@@ -220,8 +225,13 @@ class WebSocketService {
   }
 
   disconnect() {
-    this.ws?.close();
+    const socket = this.ws;
     this.ws = null;
+    socket?.close();
+    if (this.currentState !== 'CLOSED') {
+      this.currentState = 'CLOSED';
+      this.stateSubject.next('CLOSED');
+    }
   }
 
   getCurrentState() {

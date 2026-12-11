@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/context/auth-context";
 import { useCompanion } from "./companion-context";
 
@@ -22,19 +22,10 @@ export function CloudConsentOnboarding() {
 
 function CloudConsentDialog({ suspended }: { suspended: boolean }) {
   const { busy, mutate } = useCompanion();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [adult, setAdult] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [allowCloud, setAllowCloud] = useState(false);
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (suspended || saved) {
-      if (dialog.current?.open) dialog.current.close();
-    } else if (dialog.current && !dialog.current.open) {
-      dialog.current.showModal();
-    }
-  }, [saved, suspended]);
 
   async function save(enable: boolean) {
     if (enable && !(adult && accepted && allowCloud)) return;
@@ -49,34 +40,57 @@ function CloudConsentDialog({ suspended }: { suspended: boolean }) {
     }
   }
 
+  useEffect(() => {
+    if (suspended || saved) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        void save(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [suspended, saved, busy, adult, accepted, allowCloud]);
+
+  if (suspended || saved) return null;
+
   return (
-    <dialog
-      ref={dialog}
-      className="xj xj-consent-dialog"
+    <div
+      className="xj xj-consent-backdrop"
+      role="dialog"
+      aria-modal="true"
       aria-labelledby="cloud-consent-title"
       aria-describedby="cloud-consent-description"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) void save(false);
-      }}
     >
-      <section className="xj-consent-card">
+      <section className="xj-consent-dialog xj-consent-card">
         <h2 id="cloud-consent-title">选择是否开启云端兜底</h2>
         <p id="cloud-consent-description">
           开启后，兜底时对话所需的文字会发送给 DeepSeek，待朗读的回复文字会发送给 Edge TTS。
           你可以随时在「我的心迹 → 数据与隐私」更改选择。
         </p>
-        <label className="xj-check">
-          <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
-          我已年满 18 周岁
+        <label className="xj-check xj-consent-option" data-checked={adult}>
+          <input
+            type="checkbox"
+            checked={adult}
+            onChange={(e) => setAdult(e.target.checked)}
+          />
+          <span>我已年满 18 周岁</span>
         </label>
-        <label className="xj-check">
-          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-          我已阅读说明并自愿使用心迹
+        <label className="xj-check xj-consent-option" data-checked={accepted}>
+          <input
+            type="checkbox"
+            checked={accepted}
+            onChange={(e) => setAccepted(e.target.checked)}
+          />
+          <span>我已阅读说明并自愿使用心迹</span>
         </label>
-        <label className="xj-check">
-          <input type="checkbox" checked={allowCloud} onChange={(e) => setAllowCloud(e.target.checked)} />
-          {CLOUD_CONSENT_LABEL}
+        <label className="xj-check xj-consent-option" data-checked={allowCloud}>
+          <input
+            type="checkbox"
+            checked={allowCloud}
+            onChange={(e) => setAllowCloud(e.target.checked)}
+          />
+          <span>{CLOUD_CONSENT_LABEL}</span>
         </label>
         <div className="xj-consent-actions">
           <button type="button" disabled={busy} onClick={() => void save(false)}>
@@ -92,6 +106,6 @@ function CloudConsentDialog({ suspended }: { suspended: boolean }) {
           </button>
         </div>
       </section>
-    </dialog>
+    </div>
   );
 }

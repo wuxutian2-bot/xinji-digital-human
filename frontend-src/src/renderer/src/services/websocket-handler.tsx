@@ -368,12 +368,14 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
       }
     } catch { /* Keep the plain URL if it cannot be parsed. */ }
     wsService.connect(target);
+    return () => wsService.disconnect();
   }, [wsUrl, auth.loading, auth.authenticated, auth.token, auth.user?.id]);
 
   useEffect(() => {
     const stateSubscription = wsService.onStateChange((state) => {
       setWsState(state);
       if (state === 'CLOSED') {
+        if (auth.multiUser) void auth.refreshAuth();
         awaitingHistory.current = true;
         profileRef.current = null;
         stopCurrentAudioAndLipSync();
@@ -392,7 +394,7 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
       stateSubscription.unsubscribe();
       messageSubscription.unsubscribe();
     };
-  }, [wsUrl, handleWebSocketMessage]);
+  }, [wsUrl, handleWebSocketMessage, auth.multiUser, auth.refreshAuth]);
 
   const webSocketContextValue = useMemo(() => ({
     sendMessage: wsService.sendMessage.bind(wsService),

@@ -39,8 +39,8 @@ function HelpIcon({ content }: HelpIconProps): JSX.Element {
     >
       <Box
         as={HiQuestionMarkCircle}
-        color="gray.400"
-        _hover={{ color: 'gray.600' }}
+        color="var(--xp-soft)"
+        _hover={{ color: 'var(--xp-heading)' }}
         cursor="help"
         w="16px"
         h="16px"

@@ -125,7 +125,7 @@ function SettingUI({ open, onClose }: SettingUIProps): JSX.Element {
           </DrawerTitle>
           <div {...settingStyles.settingUI.closeButton}>
             <DrawerCloseTrigger asChild onClick={handleCancel}>
-              <CloseButton size="sm" color="white" />
+              <CloseButton size="sm" color="var(--xp-soft)" />
             </DrawerCloseTrigger>
           </div>
         </DrawerHeader>
@@ -163,10 +163,10 @@ function SettingUI({ open, onClose }: SettingUIProps): JSX.Element {
         </DrawerBody>
 
         <DrawerFooter>
-          <Button colorPalette="red" onClick={handleCancel}>
+          <Button variant="outline" borderColor="var(--xp-line)" color="var(--xp-text)" onClick={handleCancel}>
             {t("common.cancel")}
           </Button>
-          <Button colorPalette="blue" onClick={handleSave}>
+          <Button bg="var(--xp-accent)" color="var(--xp-accent-ink)" onClick={handleSave}>
             {t("common.save")}
           </Button>
         </DrawerFooter>

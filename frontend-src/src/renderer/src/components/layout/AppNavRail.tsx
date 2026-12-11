@@ -6,12 +6,13 @@ import {
   FiLogOut,
   FiMessageCircle,
   FiSettings,
+  FiShield,
 } from "react-icons/fi";
 import type { IconType } from "react-icons";
 import { useRouter } from "@/router";
 import type { RoutePath } from "@/router";
 import { useAuth } from "@/context/auth-context";
-import { useCompanion } from "@/components/companion/companion-context";
+import { ThemeSwitcher } from "./ThemeSwitcher";
 
 const items: { path: RoutePath; label: string; icon: IconType }[] = [
   { path: "/chat", label: "陪伴", icon: FiMessageCircle },
@@ -20,13 +21,13 @@ const items: { path: RoutePath; label: string; icon: IconType }[] = [
   { path: "/replay", label: "仲裁", icon: FiGitMerge },
   { path: "/settings", label: "我的心迹", icon: FiSettings },
 ];
+const adminItem = { path: "/admin", label: "管理", icon: FiShield } as const;
 
 /** Global navigation: left rail on desktop, bottom bar on narrow screens. */
-export function AppNavRail() {
+export function AppNavRail({ pending = 0 }: { pending?: number }) {
   const { path, navigate } = useRouter();
   const auth = useAuth();
-  const { actions } = useCompanion();
-  const pending = actions.filter((a) => a.status === "pending").length;
+  const visibleItems = auth.multiUser && auth.isAdmin ? [...items, adminItem] : items;
   const name = auth.user?.display_name || "我";
 
   useEffect(() => {
@@ -44,7 +45,7 @@ export function AppNavRail() {
         <img src="/ppt-assets/witch-hat.png" alt="" aria-hidden="true" />
       </button>
       <ul className="xp-rail-list">
-        {items.map(({ path: to, label, icon: Icon }) => (
+        {visibleItems.map(({ path: to, label, icon: Icon }) => (
           <li key={to}>
             <button
               type="button"
@@ -64,6 +65,7 @@ export function AppNavRail() {
         ))}
       </ul>
       <div className="xp-rail-user">
+        <ThemeSwitcher variant="rail" />
         <button
           type="button"
           className="xp-rail-avatar"

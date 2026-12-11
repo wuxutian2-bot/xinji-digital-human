@@ -12,6 +12,11 @@ import * as LAppDefine from "./lappdefine";
 import { LAppGlManager } from "./lappglmanager";
 import { LAppLive2DManager } from "./lapplive2dmanager";
 
+export function releaseLive2D(): void {
+  LAppDelegate.releaseInstance();
+  LAppGlManager.releaseInstance();
+}
+
 /**
  * Initialize the Live2D application
  */
@@ -22,11 +27,8 @@ export function initializeLive2D(): void {
   );
   console.log("Model directories:", LAppDefine.ModelDir);
 
-  // Clean up any existing instances first
-  if (LAppDelegate.getInstance()) {
-    // Release existing model resources
-    LAppLive2DManager.releaseInstance();
-  }
+  // Release any stale delegate/GL instances so remounted canvases always bind cleanly.
+  releaseLive2D();
 
   if (
     !LAppGlManager.getInstance() ||

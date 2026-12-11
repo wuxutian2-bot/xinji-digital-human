@@ -93,10 +93,14 @@ export class LAppView {
     // this._gear.release();
     // this._gear = null;
 
-    this._back.release();
-    this._back = null;
+    if (this._back) {
+      this._back.release();
+      this._back = null;
+    }
 
-    gl.deleteProgram(this._programId);
+    if (gl && this._programId) {
+      gl.deleteProgram(this._programId);
+    }
     this._programId = null;
   }
 
@@ -104,6 +108,9 @@ export class LAppView {
    * 描画する。
    */
   public render(): void {
+    if (!gl || !this._programId) {
+      return;
+    }
     gl.useProgram(this._programId);
 
     if (this._back) {

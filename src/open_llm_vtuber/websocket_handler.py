@@ -404,6 +404,7 @@ class WebSocketHandler:
             task = self.current_conversation_tasks[client_uid]
             if task and not task.done():
                 task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
             self.current_conversation_tasks.pop(client_uid, None)
 
         # Call context close to clean up resources (e.g., MCPClient)

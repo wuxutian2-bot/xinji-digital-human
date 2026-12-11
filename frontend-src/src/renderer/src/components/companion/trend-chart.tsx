@@ -9,10 +9,11 @@ import {
 } from "@/utils/companion-trend";
 
 const series: Record<Source, { color: string; dash?: string }> = {
-  system_estimate: { color: "#7db7ff", dash: "5 4" },
-  user_report: { color: "#3ce6ee" },
-  user_correction: { color: "#ffb454", dash: "2 3" },
+  system_estimate: { color: "var(--xp-chart-system, #94b4ff)", dash: "5 4" },
+  user_report: { color: "var(--xp-chart-user, #7ad6c8)" },
+  user_correction: { color: "var(--xp-chart-correction, #f4b86e)", dash: "2 3" },
 };
+const fusionColor = "var(--xp-chart-fusion, #835bc2)";
 
 export function TrendLegend({ fusion = false }: { fusion?: boolean }) {
   return (
@@ -44,10 +45,10 @@ export function TrendLegend({ fusion = false }: { fusion?: boolean }) {
               x2="23"
               y1="6"
               y2="6"
-              stroke="#764596"
+              stroke={fusionColor}
               strokeWidth="2"
             />
-            <circle cx="11.5" cy="6" r="2.5" fill="#764596" />
+            <circle cx="11.5" cy="6" r="2.5" fill={fusionColor} />
           </svg>
           融合估计
         </span>
@@ -130,7 +131,7 @@ export function TrendChart({
               x2="640"
               y1={145 - value * 12}
               y2={145 - value * 12}
-              stroke="rgba(148, 184, 219, 0.16)"
+              stroke="var(--xp-chart-grid, rgba(182, 166, 232, 0.16))"
             />
             <text x="10" y={149 - value * 12}>
               {value}
@@ -142,7 +143,7 @@ export function TrendChart({
           x2="338"
           y1="15"
           y2="150"
-          stroke="rgba(148, 184, 219, 0.34)"
+          stroke="var(--xp-chart-midline, rgba(182, 166, 232, 0.34))"
           strokeDasharray="4 5"
         />
         <text x="150" y="182">
@@ -267,7 +268,7 @@ export function TrendChart({
             const prev = fused.daily[days[i - 1]];
             const x = 40 + i * 46;
             return (
-              <g key={day} stroke="#764596">
+              <g key={day} stroke={fusionColor}>
                 <title>
                   {day} {point.observed ? "融合估计" : "预测"}{" "}
                   {(point.mean * 10).toFixed(1)}/10，80%模型区间{" "}
@@ -297,7 +298,7 @@ export function TrendChart({
                   cx={x}
                   cy={145 - point.mean * 120}
                   r="2.5"
-                  fill={point.observed ? "#764596" : "white"}
+                  fill={point.observed ? fusionColor : "white"}
                 />
               </g>
             );

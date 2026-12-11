@@ -117,7 +117,7 @@ function HistoryDrawer({ children }: HistoryDrawerProps): JSX.Element {
         </DrawerHeader>
 
         <DrawerBody>
-          <Box color="whiteAlpha.700" fontSize="sm" mb={4}>
+          <Box color="var(--xp-soft)" fontSize="sm" mb={4}>
             {profile?.synthetic_demo
               ? "示例体验：这里不显示你的个人聊天记录。"
               : profile?.trial_mode
@@ -130,7 +130,7 @@ function HistoryDrawer({ children }: HistoryDrawerProps): JSX.Element {
             )}
           </Box>
           {historyList.length === 0 && (
-            <Box color="whiteAlpha.600" py={8}>
+            <Box color="var(--xp-muted)" py={8}>
               还没有保存的聊天记录。
             </Box>
           )}

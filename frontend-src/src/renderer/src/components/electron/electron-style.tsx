@@ -18,11 +18,12 @@ export const inputSubtitleStyles = {
 
   box: {
     w: '400px',
-    rounded: 'xl',
+    rounded: '2xl',
     overflow: 'hidden',
-    boxShadow: 'lg',
-    bg: 'blackAlpha.700',
-    backdropFilter: 'blur(8px)',
+    boxShadow: 'var(--xp-stage-pill-shadow)',
+    bg: 'var(--xp-subtitle-bg)',
+    border: '1px solid var(--xp-stage-pill-line)',
+    backdropFilter: 'blur(12px)',
     css: { WebkitUserSelect: 'none' },
   },
 
@@ -34,46 +35,46 @@ export const inputSubtitleStyles = {
   },
 
   messageText: {
-    color: 'white',
+    color: 'var(--xp-heading)',
     fontSize: 'sm',
     lineHeight: '1.5',
     transition: 'all 0.3s',
   },
 
   statusBox: {
-    bg: 'blackAlpha.600',
+    bg: 'var(--xp-panel-2)',
     p: '3',
-    borderTop: '1px',
-    borderColor: 'whiteAlpha.200',
+    borderTop: '1px solid',
+    borderColor: 'var(--xp-line-soft)',
   },
 
   statusText: {
     fontSize: 'xs',
-    color: 'whiteAlpha.800',
+    color: 'var(--xp-soft)',
     transition: 'all 0.3s',
   },
 
   iconButton: {
     size: 'xs',
     variant: 'ghost',
-    color: 'whiteAlpha.800',
-    _hover: { bg: 'whiteAlpha.200' },
+    color: 'var(--xp-soft)',
+    _hover: { bg: 'var(--xp-panel-hover)', color: 'var(--xp-heading)' },
   },
 
   inputBox: {
-    bg: 'blackAlpha.600',
-    borderTop: '1px',
-    borderColor: 'whiteAlpha.200',
+    bg: 'var(--xp-panel-2)',
+    borderTop: '1px solid',
+    borderColor: 'var(--xp-line-soft)',
   },
 
   input: {
     size: 'sm',
-    bg: 'blackAlpha.500',
-    color: 'white',
-    _placeholder: { color: 'whiteAlpha.500' },
-    borderColor: 'whiteAlpha.300',
+    bg: 'var(--xp-input-bg)',
+    color: 'var(--xp-text)',
+    _placeholder: { color: 'var(--xp-muted)' },
+    borderColor: 'var(--xp-line)',
     _focus: {
-      borderColor: 'whiteAlpha.500',
+      borderColor: 'var(--xp-accent)',
       outline: 'none',
     },
     flex: '1',
@@ -81,11 +82,11 @@ export const inputSubtitleStyles = {
 
   sendButton: {
     p: '1.5',
-    bg: 'blackAlpha.500',
+    bg: 'var(--xp-accent-soft)',
     rounded: 'lg',
-    _hover: { bg: 'blackAlpha.600' },
+    _hover: { bg: 'var(--xp-panel-hover)' },
     transition: 'colors',
-    color: 'whiteAlpha.800',
+    color: 'var(--xp-accent)',
     size: 'sm',
   },
 
@@ -104,11 +105,11 @@ export const inputSubtitleStyles = {
     height: '6',
     padding: 0,
     variant: 'ghost',
-    color: 'whiteAlpha.400',
+    color: 'var(--xp-muted)',
     bg: 'transparent',
     _hover: {
-      bg: 'blackAlpha.300',
-      color: 'whiteAlpha.800',
+      bg: 'var(--xp-panel-hover)',
+      color: 'var(--xp-heading)',
     },
     zIndex: 10,
   },

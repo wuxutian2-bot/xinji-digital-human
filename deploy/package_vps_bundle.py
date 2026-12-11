@@ -28,6 +28,7 @@ FILES = (
     "requirements.txt",
     "config_templates/conf.prod.example.yaml",
     "scripts/check_prod_config.py",
+    "scripts/manage_admin.py",
     "deploy/vps/setup_venv.sh",
     "deploy/vps/xinji.service",
     "deploy/vps/backup_and_cleanup.sh",

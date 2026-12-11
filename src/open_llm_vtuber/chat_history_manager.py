@@ -64,8 +64,11 @@ def delete_user_histories(user_id: str) -> None:
         return
     safe_user_id = _sanitize_path_component(user_id)
     target = os.path.join("chat_history", "users", safe_user_id)
-    if os.path.isdir(target):
-        shutil.rmtree(target, ignore_errors=True)
+    try:
+        shutil.rmtree(target)
+    except FileNotFoundError:
+        if os.path.lexists(target):
+            raise
 
 
 def _get_safe_history_path(

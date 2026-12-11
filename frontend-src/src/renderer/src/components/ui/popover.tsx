@@ -15,7 +15,15 @@ export const PopoverContent = React.forwardRef<
   return (
     <Portal disabled={!portalled} container={portalRef}>
       <ChakraPopover.Positioner>
-        <ChakraPopover.Content ref={ref} {...rest} />
+        <ChakraPopover.Content
+          bg="var(--xp-panel-solid)"
+          color="var(--xp-text)"
+          border="1px solid"
+          borderColor="var(--xp-line)"
+          boxShadow="var(--xp-glass-shadow)"
+          ref={ref}
+          {...rest}
+        />
       </ChakraPopover.Positioner>
     </Portal>
   );

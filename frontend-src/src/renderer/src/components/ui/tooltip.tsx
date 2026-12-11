@@ -30,7 +30,15 @@ export const Tooltip = React.forwardRef<HTMLDivElement, TooltipProps>(
         <ChakraTooltip.Trigger asChild>{children}</ChakraTooltip.Trigger>
         <Portal disabled={!portalled} container={portalRef}>
           <ChakraTooltip.Positioner>
-            <ChakraTooltip.Content ref={ref} {...contentProps}>
+            <ChakraTooltip.Content
+              bg="var(--xp-panel-solid)"
+              color="var(--xp-text)"
+              border="1px solid"
+              borderColor="var(--xp-line)"
+              boxShadow="var(--xp-glass-shadow)"
+              ref={ref}
+              {...contentProps}
+            >
               {showArrow && (
                 <ChakraTooltip.Arrow>
                   <ChakraTooltip.ArrowTip />

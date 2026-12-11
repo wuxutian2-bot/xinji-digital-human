@@ -111,11 +111,11 @@ function General({ onSave, onCancel }: GeneralProps): JSX.Element {
 
       <details>
         <summary
-          style={{ cursor: "pointer", color: "#aebfb3", marginBottom: 16 }}
+          style={{ cursor: "pointer", color: "var(--xp-soft)", marginBottom: 16 }}
         >
           高级连接设置
         </summary>
-        <p style={{ fontSize: 12, color: "#aebfb3", marginBottom: 16 }}>
+        <p style={{ fontSize: 12, color: "var(--xp-soft)", marginBottom: 16 }}>
           更换服务或档案后，会显示对应档案的聊天记录。
         </p>
         <SelectField

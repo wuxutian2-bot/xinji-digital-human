@@ -1,6 +1,6 @@
 """User-bound SQLite state storage. Caller supplies a trusted server-side user ID."""
 
-from asyncio import to_thread
+from asyncio import CancelledError, create_task, gather, shield, to_thread
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -69,7 +69,13 @@ class SqlitePsychologicalMemoryService:
         ).timestamp()
 
     async def append(self, scope: str, state: PsychologicalState) -> str:
-        return await to_thread(self._append, scope, state)
+        write = create_task(to_thread(self._append, scope, state))
+        try:
+            return await shield(write)
+        except CancelledError:
+            # Wait for the running SQLite write before account cleanup can proceed.
+            await gather(write, return_exceptions=True)
+            raise
 
     def _append(self, scope, state, *, connection=None):
         record_id = uuid4().hex

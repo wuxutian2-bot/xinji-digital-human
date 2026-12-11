@@ -19,7 +19,7 @@ function BrowserPlaceholder() {
       gap={2}
     >
       <FiGlobe size={24} />
-      <Text color="whiteAlpha.600" fontSize="sm" textAlign="center">
+      <Text color="var(--xp-soft)" fontSize="sm" textAlign="center">
         {t('sidebar.noBrowserSession')}
       </Text>
     </Box>

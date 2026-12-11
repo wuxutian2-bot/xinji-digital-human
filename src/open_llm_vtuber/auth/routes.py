@@ -1,6 +1,10 @@
 """HTTP routes and helpers for account login in multi_user mode."""
 
+import asyncio
+from contextlib import contextmanager
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..chat_history_manager import delete_user_histories
@@ -14,9 +18,7 @@ SESSION_COOKIE_NAME = "xinji_session"
 def memory_settings(context):
     """Return the mental-health memory settings or None when unavailable."""
     try:
-        return (
-            context.character_config.agent_config.agent_settings.mental_health_agent.memory
-        )
+        return context.character_config.agent_config.agent_settings.mental_health_agent.memory
     except AttributeError:
         return None
 
@@ -34,6 +36,8 @@ class UserStoreProvider:
     def __init__(self, context):
         self.context = context
         self._stores: dict[tuple[str, str], CompanionStore] = {}
+        self._requests: dict[str, set[asyncio.Event]] = {}
+        self.deletion_lock = asyncio.Lock()
 
     def for_user(self, user_id: str) -> CompanionStore:
         settings = memory_settings(self.context)
@@ -56,6 +60,22 @@ class UserStoreProvider:
     def forget(self, user_id: str) -> None:
         for key in [k for k in self._stores if k[1] == user_id]:
             self._stores.pop(key, None)
+
+    @contextmanager
+    def track_request(self, user_id: str):
+        requests = self._requests.setdefault(user_id, set())
+        done = asyncio.Event()
+        requests.add(done)
+        try:
+            yield
+        finally:
+            done.set()
+            requests.remove(done)
+            if not requests:
+                del self._requests[user_id]
+
+    async def wait_for_requests(self, user_id: str) -> None:
+        await asyncio.gather(*(done.wait() for done in self._requests.get(user_id, ())))
 
 
 def extract_token_from_request(request: Request) -> str | None:
@@ -121,6 +141,7 @@ class Credentials(BaseModel):
     username: str = Field(max_length=128)
     password: str = Field(max_length=256)
     display_name: str | None = Field(None, max_length=64)
+    invite_code: str | None = Field(None, max_length=64)
 
 
 class ProfileUpdate(BaseModel):
@@ -139,18 +160,57 @@ class AccountDelete(BaseModel):
     password: str = Field(max_length=256)
 
 
+async def delete_account_data(
+    context,
+    auth_service,
+    stores,
+    voices,
+    user_id,
+    *,
+    actor_id,
+    disconnect_user=None,
+):
+    """Revoke access before cleanup, and keep failed admin deletions retryable."""
+    async with stores.deletion_lock:
+        auth_service.begin_user_deletion(user_id, actor_id=actor_id)
+        try:
+            if disconnect_user is not None:
+                await disconnect_user(user_id)
+            await stores.wait_for_requests(user_id)
+            store = stores.for_user(user_id)
+            if voices is not None:
+                await voices.delete_profile(context, store)
+            else:
+                with store.memory._connect() as db:
+                    db.execute("PRAGMA secure_delete=ON")
+                    db.execute("DELETE FROM states WHERE user_id=?", (user_id,))
+                    db.execute(
+                        "DELETE FROM companion_items WHERE user_id=?", (user_id,)
+                    )
+            delete_user_histories(user_id)
+            stores.forget(user_id)
+            auth_service.delete_user(user_id)
+        except (Exception, asyncio.CancelledError):
+            if actor_id == user_id:
+                auth_service.cancel_self_deletion(user_id)
+            raise
+
+
 def init_auth_routes(
     context,
     auth_service: AuthService,
     voices=None,
     stores: UserStoreProvider | None = None,
+    disconnect_user=None,
 ) -> APIRouter:
     stores = stores or UserStoreProvider(context)
 
     def no_cache(response: Response):
         response.headers["Cache-Control"] = "no-store"
 
-    router = APIRouter(prefix="/api/auth", tags=["账号"], dependencies=[Depends(no_cache)])
+    router = APIRouter(
+        prefix="/api/auth", tags=["账号"], dependencies=[Depends(no_cache)]
+    )
 
     def multi_user() -> bool:
         return get_memory_mode(context) == "multi_user"
@@ -164,9 +224,11 @@ def init_auth_routes(
 
     @router.get("/me")
     def me(request: Request):
+        registration_mode = auth_service.get_registration_mode()
         if not multi_user():
             return {
                 "mode": get_memory_mode(context),
+                "registration_mode": registration_mode,
                 "authenticated": True,
                 "user": {
                     "id": "local",
@@ -178,16 +240,18 @@ def init_auth_routes(
         user = auth_service.get_user_by_token(extract_token_from_request(request))
         return {
             "mode": "multi_user",
+            "registration_mode": registration_mode,
             "authenticated": user is not None,
             "user": user.to_public_dict() if user else None,
         }
 
-    def issue(request: Request, user: UserRecord, status_code: int):
-        token, ttl = auth_service.create_session(user.id)
-        from fastapi.responses import JSONResponse
-
+    def issue(
+        request: Request, user: UserRecord, token: str, ttl: int, status_code: int
+    ):
         response = JSONResponse(
-            {"user": user.to_public_dict(), "token": token}, status_code=status_code
+            {"user": user.to_public_dict(), "token": token},
+            status_code=status_code,
+            headers={"Cache-Control": "no-store"},
         )
         set_session_cookie(response, request, token, ttl)
         return response
@@ -196,25 +260,33 @@ def init_auth_routes(
     def register(body: Credentials, request: Request):
         need_multi_user()
         try:
-            user = auth_service.register(body.username, body.password, body.display_name)
+            auth_service.register(
+                body.username,
+                body.password,
+                body.display_name,
+                invite_code=body.invite_code,
+            )
+            user, token, ttl = auth_service.authenticate_with_session(
+                body.username, body.password
+            )
         except AuthError as error:
             fail(error)
-        return issue(request, user, 201)
+        return issue(request, user, token, ttl, 201)
 
     @router.post("/login")
     def login(body: Credentials, request: Request):
         need_multi_user()
         try:
-            user = auth_service.authenticate(body.username, body.password)
+            user, token, ttl = auth_service.authenticate_with_session(
+                body.username, body.password
+            )
         except AuthError as error:
             fail(error)
-        return issue(request, user, 200)
+        return issue(request, user, token, ttl, 200)
 
     @router.post("/logout")
     def logout(request: Request):
         auth_service.revoke_session(extract_token_from_request(request))
-        from fastapi.responses import JSONResponse
-
         response = JSONResponse({"ok": True})
         clear_session_cookie(response)
         return response
@@ -237,9 +309,12 @@ def init_auth_routes(
             auth_service.change_password(
                 user.id, body.current_password, body.new_password
             )
+            user, token, ttl = auth_service.authenticate_with_session(
+                user.username, body.new_password
+            )
         except AuthError as error:
             fail(error)
-        return issue(request, user, 200)
+        return issue(request, user, token, ttl, 200)
 
     @router.delete("/account")
     async def delete_account(body: AccountDelete, request: Request):
@@ -247,18 +322,18 @@ def init_auth_routes(
         user = require_authenticated_user(request, auth_service)
         if not auth_service.verify_user_password(user.id, body.password):
             raise HTTPException(401, "密码不正确，账号未注销。")
-        store = stores.for_user(user.id)
-        if voices is not None:
-            await voices.delete_profile(context, store)
-        else:
-            with store.memory._connect() as db:
-                db.execute("DELETE FROM states WHERE user_id=?", (user.id,))
-                db.execute("DELETE FROM companion_items WHERE user_id=?", (user.id,))
-        delete_user_histories(user.id)
-        stores.forget(user.id)
-        auth_service.delete_user(user.id)
-        from fastapi.responses import JSONResponse
-
+        try:
+            await delete_account_data(
+                context,
+                auth_service,
+                stores,
+                voices,
+                user.id,
+                actor_id=user.id,
+                disconnect_user=disconnect_user,
+            )
+        except AuthError as error:
+            fail(error)
         response = JSONResponse({"ok": True})
         clear_session_cookie(response)
         return response

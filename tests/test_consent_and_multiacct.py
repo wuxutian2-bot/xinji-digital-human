@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from open_llm_vtuber.auth.routes import UserStoreProvider
 from open_llm_vtuber.conversations.single_conversation import process_single_conversation
 from open_llm_vtuber.mental_health.companion_store import CompanionStore
 from open_llm_vtuber.mental_health.dialogue_client import CLOUD_CONSENT_CTX, DialogueClient
@@ -52,7 +53,7 @@ class ConsentAndMultiAccountTests(unittest.TestCase):
             ctx = _make_context(db_path, trial_mode=True)
             active_uid = {"uid": "u1"}
 
-            class _FakeStoreProvider:
+            class _FakeStoreProvider(UserStoreProvider):
                 def for_user(self, uid: str):
                     return ctx._stores[uid]
 
@@ -68,7 +69,7 @@ class ConsentAndMultiAccountTests(unittest.TestCase):
                 side_effect=_fake_req_user,
             ):
                 app = FastAPI()
-                app.include_router(init_product_routes(ctx, stores=_FakeStoreProvider()))
+                app.include_router(init_product_routes(ctx, stores=_FakeStoreProvider(ctx)))
                 client = TestClient(app)
 
                 # 1) Missing consent -> fail closed

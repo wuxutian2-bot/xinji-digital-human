@@ -13,11 +13,11 @@ export const settingStyles = {
           width: '4px',
         },
         '&::-webkit-scrollbar-track': {
-          bg: 'whiteAlpha.100',
+          bg: 'var(--xp-scroll-track)',
           borderRadius: 'full',
         },
         '&::-webkit-scrollbar-thumb': {
-          bg: 'whiteAlpha.300',
+          bg: 'var(--xp-scroll-thumb)',
           borderRadius: 'full',
         },
       },
@@ -32,6 +32,7 @@ export const settingStyles = {
       ml: 4,
       fontSize: 'lg',
       fontWeight: 'bold',
+      color: 'var(--xp-heading)',
     },
     tabs: {
       root: {
@@ -41,12 +42,13 @@ export const settingStyles = {
       },
       content: {},
       trigger: {
-        color: 'whiteAlpha.600',
+        color: 'var(--xp-soft)',
         _selected: {
-          color: 'white',
+          color: 'var(--xp-accent)',
+          fontWeight: 'semibold',
         },
         _hover: {
-          color: 'white',
+          color: 'var(--xp-heading)',
         },
       },
       list: {
@@ -54,7 +56,7 @@ export const settingStyles = {
         justifyContent: 'flex-start',
         width: '100%',
         borderBottom: '1px solid',
-        borderColor: 'whiteAlpha.200',
+        borderColor: 'var(--xp-line)',
         mb: 4,
         pl: 0,
       },
@@ -67,14 +69,15 @@ export const settingStyles = {
       mt: 'auto',
       pt: 4,
       borderTop: '1px solid',
-      borderColor: 'whiteAlpha.200',
+      borderColor: 'var(--xp-line)',
     },
     drawerContent: {
-      bg: 'gray.900',
+      bg: 'var(--xp-panel-solid)',
+      color: 'var(--xp-text)',
       maxWidth: '440px',
       height: isElectron ? 'calc(100vh - 30px)' : '100vh',
-      borderLeft: '1px solid',
-      borderColor: 'whiteAlpha.200',
+      borderRight: '1px solid',
+      borderColor: 'var(--xp-line)',
     },
     drawerHeader: {
       display: 'flex',
@@ -86,7 +89,7 @@ export const settingStyles = {
       py: 4,
     },
     drawerTitle: {
-      color: 'white',
+      color: 'var(--xp-heading)',
       fontSize: 'lg',
       fontWeight: 'semibold',
     },
@@ -94,8 +97,7 @@ export const settingStyles = {
       position: 'absolute',
       right: 1,
       top: 1,
-      color: 'white',
-
+      color: 'var(--xp-soft)',
     },
   },
   general: {
@@ -106,20 +108,25 @@ export const settingStyles = {
     },
     field: {
       label: {
-        color: 'whiteAlpha.800',
+        color: 'var(--xp-soft)',
       },
     },
     select: {
       root: {
         colorPalette: 'gray',
-        bg: 'gray.800',
+        bg: 'var(--xp-input-bg)',
+        color: 'var(--xp-text)',
       },
       trigger: {
-        bg: 'gray.800',
+        bg: 'var(--xp-input-bg)',
+        color: 'var(--xp-text)',
+        borderColor: 'var(--xp-line)',
       },
     },
     input: {
-      bg: 'gray.800',
+      bg: 'var(--xp-input-bg)',
+      color: 'var(--xp-text)',
+      borderColor: 'var(--xp-line)',
     },
     buttonGroup: {
       gap: 4,
@@ -128,15 +135,15 @@ export const settingStyles = {
     button: {
       width: '50%',
       variant: 'outline' as const,
-      bg: 'blue',
-      color: 'white',
+      bg: 'var(--xp-accent)',
+      color: 'var(--xp-accent-ink)',
       _hover: {
-        bg: 'whiteAlpha.300',
+        opacity: 0.9,
       },
     },
     fieldLabel: {
       fontSize: '14px',
-      color: 'gray.600',
+      color: 'var(--xp-soft)',
     },
   },
   common: {
@@ -145,12 +152,12 @@ export const settingStyles = {
     },
     fieldLabel: {
       fontSize: 'sm',
-      color: 'whiteAlpha.800',
+      color: 'var(--xp-soft)',
       whiteSpace: 'nowrap' as const,
     },
     switch: {
       size: 'md' as const,
-      colorPalette: 'blue' as const,
+      colorPalette: 'orange' as const,
       variant: 'solid' as const,
     },
     numberInput: {
@@ -159,10 +166,11 @@ export const settingStyles = {
         inputMode: 'decimal' as const,
       },
       input: {
-        bg: 'whiteAlpha.100',
-        borderColor: 'whiteAlpha.200',
+        bg: 'var(--xp-input-bg)',
+        color: 'var(--xp-text)',
+        borderColor: 'var(--xp-line)',
         _hover: {
-          bg: 'whiteAlpha.200',
+          borderColor: 'var(--xp-line-strong)',
         },
       },
     },
@@ -172,10 +180,11 @@ export const settingStyles = {
       css: { '--field-label-width': '120px' },
     },
     input: {
-      bg: 'whiteAlpha.100',
-      borderColor: 'whiteAlpha.200',
+      bg: 'var(--xp-input-bg)',
+      color: 'var(--xp-text)',
+      borderColor: 'var(--xp-line)',
       _hover: {
-        bg: 'whiteAlpha.200',
+        borderColor: 'var(--xp-line-strong)',
       },
     },
   },
@@ -188,13 +197,14 @@ export const settingStyles = {
     emotionMap: {
       title: {
         fontWeight: 'bold',
+        color: 'var(--xp-heading)',
         mb: 4,
       },
       entry: {
         mb: 2,
       },
       button: {
-        colorPalette: 'blue',
+        colorPalette: 'orange',
         mt: 2,
       },
       deleteButton: {
